@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import fs from 'node:fs';
 import { hashPassword } from './auth.ts';
+import { INITIAL_KNOWLEDGE_DOCUMENTS } from './knowledgeBaseData.ts';
 
 const DB_PATH = path.resolve(process.cwd(), 'data', 'safety_platform.db');
 
@@ -114,6 +115,53 @@ export function initDatabase() {
       details TEXT,
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS knowledge_documents (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      original_name TEXT NOT NULL,
+      file_type TEXT NOT NULL,
+      file_size INTEGER NOT NULL,
+      file_path TEXT NOT NULL,
+      category TEXT NOT NULL,
+      uploaded_by TEXT NOT NULL DEFAULT 'System Administrator',
+      status TEXT NOT NULL DEFAULT 'indexed',
+      chunk_count INTEGER NOT NULL DEFAULT 0,
+      summary TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS knowledge_chunks (
+      id TEXT PRIMARY KEY,
+      document_id TEXT NOT NULL,
+      chunk_index INTEGER NOT NULL,
+      title TEXT NOT NULL,
+      content TEXT NOT NULL,
+      metadata_json TEXT,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (document_id) REFERENCES knowledge_documents(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS inspection_reports (
+      id TEXT PRIMARY KEY,
+      analysis_id TEXT NOT NULL,
+      media_id TEXT NOT NULL,
+      report_number TEXT UNIQUE NOT NULL,
+      site_name TEXT NOT NULL,
+      title TEXT NOT NULL,
+      inspector_name TEXT NOT NULL DEFAULT 'SafeGuard Lead Safety Auditor',
+      overall_score REAL NOT NULL,
+      compliance_percentage REAL NOT NULL,
+      total_workers INTEGER NOT NULL,
+      total_violations INTEGER NOT NULL,
+      compliant_workers INTEGER NOT NULL,
+      non_compliant_workers INTEGER NOT NULL,
+      status TEXT NOT NULL,
+      report_json TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (analysis_id) REFERENCES analyses(id) ON DELETE CASCADE,
+      FOREIGN KEY (media_id) REFERENCES media(id) ON DELETE CASCADE
+    );
   `);
 
   seedInitialData();
@@ -192,6 +240,50 @@ function seedInitialData() {
   const mediaCheck = db.prepare(`SELECT count(*) as count FROM media`).get() as { count: number };
   if (mediaCheck.count === 0) {
     seedSampleIndustrialAnalyses();
+  }
+
+  // Check if initial knowledge documents exist
+  const docCheck = db.prepare(`SELECT count(*) as count FROM knowledge_documents`).get() as { count: number };
+  if (docCheck.count === 0) {
+    const insertDoc = db.prepare(`
+      INSERT INTO knowledge_documents (id, title, original_name, file_type, file_size, file_path, category, uploaded_by, status, chunk_count, summary, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    const insertChunk = db.prepare(`
+      INSERT INTO knowledge_chunks (id, document_id, chunk_index, title, content, metadata_json, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    const nowIso = new Date().toISOString();
+    for (const doc of INITIAL_KNOWLEDGE_DOCUMENTS) {
+      insertDoc.run(
+        doc.id,
+        doc.title,
+        doc.originalName,
+        doc.fileType,
+        1024 * (doc.chunks.length + 3),
+        `/uploads/documents/${doc.originalName}`,
+        doc.category,
+        'SafeGuard Safety Directorate',
+        'indexed',
+        doc.chunks.length,
+        doc.summary,
+        nowIso
+      );
+
+      for (let i = 0; i < doc.chunks.length; i++) {
+        const c = doc.chunks[i];
+        insertChunk.run(
+          `chk-${doc.id}-${i + 1}`,
+          doc.id,
+          i + 1,
+          c.title,
+          c.content,
+          JSON.stringify(c.metadata),
+          nowIso
+        );
+      }
+    }
   }
 }
 

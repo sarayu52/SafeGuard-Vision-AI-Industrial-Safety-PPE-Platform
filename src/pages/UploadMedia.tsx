@@ -14,15 +14,28 @@ import {
   X,
   FileVideo,
   FileImage,
+  Download,
+  FileSpreadsheet,
+  BookOpen,
+  FileText,
+  ChevronRight,
+  ShieldAlert,
 } from 'lucide-react';
 import { api } from '../services/api';
 
 interface UploadMediaProps {
   onAnalysisComplete: (analysisId: string) => void;
+  onNavigateToInspectionReport?: (analysisId: string) => void;
+  onNavigateToKnowledgeAssistant?: () => void;
   defaultSite?: string;
 }
 
-export const UploadMedia: React.FC<UploadMediaProps> = ({ onAnalysisComplete, defaultSite }) => {
+export const UploadMedia: React.FC<UploadMediaProps> = ({
+  onAnalysisComplete,
+  onNavigateToInspectionReport,
+  onNavigateToKnowledgeAssistant,
+  defaultSite,
+}) => {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -52,6 +65,12 @@ export const UploadMedia: React.FC<UploadMediaProps> = ({ onAnalysisComplete, de
   const [uploadProgress, setUploadProgress] = useState(0);
   const [currentStep, setCurrentStep] = useState<string>('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [completedAnalysis, setCompletedAnalysis] = useState<{
+    analysisId: string;
+    mediaId: string;
+    reportNumber?: string;
+    result?: any;
+  } | null>(null);
 
   const handleFileChange = (file: File) => {
     const validExtensions = /\.(jpe?g|png|webp|bmp|svg|mp4|avi|mov|mkv|webm)$/i;
@@ -67,6 +86,7 @@ export const UploadMedia: React.FC<UploadMediaProps> = ({ onAnalysisComplete, de
 
     setErrorMessage(null);
     setSelectedFile(file);
+    setCompletedAnalysis(null);
 
     // Create preview
     if (file.type.startsWith('image/') || file.type.startsWith('video/')) {
@@ -147,8 +167,9 @@ export const UploadMedia: React.FC<UploadMediaProps> = ({ onAnalysisComplete, de
 
     setIsUploading(true);
     setErrorMessage(null);
+    setCompletedAnalysis(null);
     setUploadProgress(15);
-    setCurrentStep('Ingesting surveillance media and validating codecs...');
+    setCurrentStep('Stage 1: Uploading workplace surveillance media & validating resolution...');
 
     try {
       const activePPE = Object.entries(requiredPPE)
@@ -168,25 +189,37 @@ export const UploadMedia: React.FC<UploadMediaProps> = ({ onAnalysisComplete, de
       formData.append('autoAnalyze', 'true');
 
       setUploadProgress(40);
-      setCurrentStep('Running YOLOv8 inference & spatial PPE association...');
+      setCurrentStep('Stage 2: YOLOv8 PPE detection — evaluating workers, helmets, vests, gloves & boots...');
 
       const res = await api.uploadMedia(formData);
 
-      setUploadProgress(85);
-      setCurrentStep('Calculating weighted OSHA risk scores & generating report...');
+      setUploadProgress(70);
+      setCurrentStep('Stage 3: Document Intelligence + RAG — cross-referencing violations with OSHA standards...');
+      await new Promise((r) => setTimeout(r, 450));
 
-      await new Promise((r) => setTimeout(r, 600));
+      setUploadProgress(90);
+      setCurrentStep('Stage 4: Generating complete 8-section AI Safety Inspection Report & export formats (DOCX/PDF)...');
+      await new Promise((r) => setTimeout(r, 400));
 
       setUploadProgress(100);
-      setCurrentStep('Analysis complete! Redirecting to individual report...');
+      setCurrentStep('Analysis complete! Opening individual inspection report...');
 
-      setTimeout(() => {
-        if (res.analysisId) {
-          onAnalysisComplete(res.analysisId);
-        } else {
-          onAnalysisComplete(res.mediaId);
-        }
-      }, 500);
+      const targetAnalysisId = res.analysisId || res.mediaId;
+
+      setIsUploading(false);
+      setCompletedAnalysis({
+        analysisId: targetAnalysisId,
+        mediaId: res.mediaId,
+        reportNumber: `RPT-2026-${(targetAnalysisId || 'NEW').slice(-5).toUpperCase()}`,
+        result: res.analysisResult,
+      });
+
+      // Automatic navigation to individual image analysis and report page
+      if (targetAnalysisId && onAnalysisComplete) {
+        setTimeout(() => {
+          onAnalysisComplete(targetAnalysisId);
+        }, 600);
+      }
     } catch (err: any) {
       setErrorMessage(err.message || 'Analysis pipeline failed. Check server logs.');
       setIsUploading(false);
@@ -195,44 +228,129 @@ export const UploadMedia: React.FC<UploadMediaProps> = ({ onAnalysisComplete, de
 
   return (
     <div className="p-6 max-w-6xl mx-auto space-y-6">
-      {/* Top Banner */}
-      <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
-            <UploadCloud className="w-5 h-5 text-teal-600" />
-            Upload Workplace Media for YOLOv8 PPE Verification
-          </h2>
-          <p className="text-xs text-slate-500 mt-1">
-            Accepts factory floor surveillance footage, drone sweeps, handheld photos, and CCTV clips.
-          </p>
+      {/* AI Workflow Stepper Header */}
+      <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 border border-slate-800 rounded-xl p-4 text-white shadow-sm">
+        <div className="flex items-center gap-2 mb-3">
+          <Sparkles className="w-4 h-4 text-teal-400" />
+          <span className="text-xs font-bold uppercase tracking-wider text-teal-300">
+            SafeGuard Vision · Integrated End-to-End AI Safety Workflow
+          </span>
         </div>
+        <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 text-xs">
+          <div className="p-2.5 rounded-lg bg-teal-500/15 border border-teal-500/30 flex flex-col justify-between">
+            <span className="text-[10px] text-teal-300 font-bold uppercase">Step 1</span>
+            <span className="font-semibold text-white mt-1">Upload Media</span>
+            <span className="text-[10px] text-slate-300">Image / Video Surveillance</span>
+          </div>
 
-        {/* Quick Sample Selector */}
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-slate-500 font-medium">Quick Test Presets:</span>
-          <button
-            type="button"
-            onClick={() => handleLoadSample('construction')}
-            className="px-2.5 py-1 text-xs font-medium rounded-md bg-slate-100 hover:bg-teal-50 hover:text-teal-700 text-slate-700 border border-slate-200 transition-colors"
-          >
-            Construction Site
-          </button>
-          <button
-            type="button"
-            onClick={() => handleLoadSample('auto')}
-            className="px-2.5 py-1 text-xs font-medium rounded-md bg-slate-100 hover:bg-teal-50 hover:text-teal-700 text-slate-700 border border-slate-200 transition-colors"
-          >
-            Auto Welding Line
-          </button>
-          <button
-            type="button"
-            onClick={() => handleLoadSample('warehouse')}
-            className="px-2.5 py-1 text-xs font-medium rounded-md bg-slate-100 hover:bg-teal-50 hover:text-teal-700 text-slate-700 border border-slate-200 transition-colors"
-          >
-            Logistics Forklift
-          </button>
+          <div className="p-2.5 rounded-lg bg-slate-800/80 border border-slate-700/60 flex flex-col justify-between">
+            <span className="text-[10px] text-slate-400 font-bold uppercase">Step 2</span>
+            <span className="font-semibold text-white mt-1">YOLOv8 Detection</span>
+            <span className="text-[10px] text-slate-400">Workers, Helmets, Vests, Gloves</span>
+          </div>
+
+          <div className="p-2.5 rounded-lg bg-slate-800/80 border border-slate-700/60 flex flex-col justify-between">
+            <span className="text-[10px] text-slate-400 font-bold uppercase">Step 3</span>
+            <span className="font-semibold text-white mt-1">Doc Intelligence + RAG</span>
+            <span className="text-[10px] text-slate-400">Compare Violations vs Docs</span>
+          </div>
+
+          <div className="p-2.5 rounded-lg bg-slate-800/80 border border-slate-700/60 flex flex-col justify-between">
+            <span className="text-[10px] text-slate-400 font-bold uppercase">Step 4</span>
+            <span className="font-semibold text-white mt-1">Inspection Report</span>
+            <span className="text-[10px] text-slate-400">8-Section PDF / DOCX</span>
+          </div>
+
+          <div className="p-2.5 rounded-lg bg-slate-800/80 border border-slate-700/60 flex flex-col justify-between">
+            <span className="text-[10px] text-slate-400 font-bold uppercase">Step 5</span>
+            <span className="font-semibold text-white mt-1">Knowledge Assistant</span>
+            <span className="text-[10px] text-slate-400">Ask Safety &amp; OSHA Questions</span>
+          </div>
         </div>
       </div>
+
+      {/* Completed Analysis Workflow Card */}
+      {completedAnalysis && (
+        <div className="bg-gradient-to-r from-teal-950 via-slate-900 to-indigo-950 border border-teal-500/40 rounded-2xl p-6 text-white shadow-lg space-y-4 animate-in fade-in duration-300">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-700/80 pb-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-teal-500/20 border border-teal-500/40 flex items-center justify-center text-teal-400">
+                <CheckCircle2 className="w-6 h-6" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-white flex items-center gap-2">
+                  Complete AI Safety Inspection Report Generated
+                  <span className="px-2 py-0.5 rounded bg-teal-500/20 text-teal-300 font-mono text-xs border border-teal-500/30">
+                    {completedAnalysis.reportNumber}
+                  </span>
+                </h3>
+                <p className="text-xs text-slate-300 mt-0.5">
+                  YOLOv8 PPE detection completed and cross-referenced with OSHA Safety Standards via Document Intelligence RAG.
+                </p>
+              </div>
+            </div>
+
+            <button
+              onClick={() => {
+                setCompletedAnalysis(null);
+                setSelectedFile(null);
+                setPreviewUrl(null);
+              }}
+              className="text-xs text-slate-400 hover:text-white underline self-start sm:self-auto"
+            >
+              Analyze Another Media
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            {onNavigateToInspectionReport && (
+              <button
+                onClick={() => onNavigateToInspectionReport(completedAnalysis.analysisId)}
+                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-semibold text-xs shadow-md transition-all cursor-pointer"
+              >
+                <FileText className="w-4 h-4" />
+                <span>Open 8-Section AI Safety Report</span>
+              </button>
+            )}
+
+            <a
+              href={`/api/reports/${completedAnalysis.analysisId}/export/docx`}
+              download={`Safety_Report_${completedAnalysis.reportNumber}.docx`}
+              className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-xs transition-colors shadow-sm"
+            >
+              <Download className="w-4 h-4" />
+              <span>Download DOCX</span>
+            </a>
+
+            <a
+              href={`/api/reports/${completedAnalysis.analysisId}/export/csv`}
+              download={`Safety_Report_${completedAnalysis.reportNumber}.csv`}
+              className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-medium text-xs transition-colors"
+            >
+              <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
+              <span>Export CSV</span>
+            </a>
+
+            <button
+              onClick={() => onAnalysisComplete(completedAnalysis.analysisId)}
+              className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-medium text-xs transition-colors"
+            >
+              <Layers className="w-4 h-4 text-amber-400" />
+              <span>Detection Bounding Box Grid</span>
+            </button>
+
+            {onNavigateToKnowledgeAssistant && (
+              <button
+                onClick={onNavigateToKnowledgeAssistant}
+                className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-medium text-xs transition-colors"
+              >
+                <BookOpen className="w-4 h-4 text-indigo-400" />
+                <span>Ask AI Knowledge Assistant</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {errorMessage && (
         <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-3">

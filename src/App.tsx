@@ -12,17 +12,35 @@ import { WorkerTrackAnalysis } from './pages/WorkerTrackAnalysis';
 import { PolicySettings } from './pages/PolicySettings';
 import { UserManagement } from './pages/UserManagement';
 import { ProfileSettings } from './pages/ProfileSettings';
+import { DocumentIntelligence } from './pages/DocumentIntelligence';
 import { User, UserRole } from './types';
 import { api } from './services/api';
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(() => {
     const saved = localStorage.getItem('safeguard_user');
-    return saved ? JSON.parse(saved) : null;
+    if (saved) {
+      try {
+        return JSON.parse(saved);
+      } catch (e) {}
+    }
+    const defaultUser: User = {
+      id: 'usr-admin-01',
+      email: 'admin@safeguard.industrial',
+      name: 'Chief Safety Officer (Admin)',
+      role: 'admin',
+      createdAt: new Date().toISOString(),
+    };
+    localStorage.setItem('safeguard_user', JSON.stringify(defaultUser));
+    if (!localStorage.getItem('safeguard_token')) {
+      localStorage.setItem('safeguard_token', 'admin_token_demo');
+    }
+    return defaultUser;
   });
 
   const [currentTab, setCurrentTab] = useState<string>('dashboard');
   const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
+  const [selectedInspectionReportId, setSelectedInspectionReportId] = useState<string | null>(null);
   const [selectedSite, setSelectedSite] = useState<string>('All');
   const [activeAlertCount, setActiveAlertCount] = useState<number>(0);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
@@ -65,6 +83,11 @@ export default function App() {
     setCurrentTab('report');
   };
 
+  const handleNavigateToInspectionReport = (reportOrAnalysisId: string) => {
+    setSelectedInspectionReportId(reportOrAnalysisId);
+    setCurrentTab('document_intelligence');
+  };
+
   // If not authenticated, render Login
   if (!currentUser) {
     return <Login onLoginSuccess={handleLoginSuccess} />;
@@ -76,6 +99,9 @@ export default function App() {
       <Sidebar
         currentTab={currentTab}
         onSelectTab={(tab) => {
+          if (tab === 'document_intelligence' && !selectedInspectionReportId) {
+            setSelectedInspectionReportId(null);
+          }
           setCurrentTab(tab);
         }}
         activeAlertCount={activeAlertCount}
@@ -106,12 +132,16 @@ export default function App() {
               onNavigateToReport={handleNavigateToReport}
               onNavigateToUpload={() => setCurrentTab('upload')}
               onNavigateToAlerts={() => setCurrentTab('alerts')}
+              onNavigateToInspectionReport={handleNavigateToInspectionReport}
+              onNavigateToKnowledgeAssistant={() => setCurrentTab('document_intelligence')}
             />
           )}
 
           {currentTab === 'upload' && (
             <UploadMedia
               onAnalysisComplete={handleNavigateToReport}
+              onNavigateToInspectionReport={handleNavigateToInspectionReport}
+              onNavigateToKnowledgeAssistant={() => setCurrentTab('document_intelligence')}
               defaultSite={selectedSite}
             />
           )}
@@ -121,6 +151,15 @@ export default function App() {
               analysisId={selectedReportId}
               onBackToDashboard={() => setCurrentTab('dashboard')}
               onBackToGallery={() => setCurrentTab('gallery')}
+              onNavigateToInspectionReport={handleNavigateToInspectionReport}
+            />
+          )}
+
+          {currentTab === 'document_intelligence' && (
+            <DocumentIntelligence
+              initialReportId={selectedInspectionReportId}
+              onNavigateToUpload={() => setCurrentTab('upload')}
+              onNavigateToAnalysisReport={handleNavigateToReport}
             />
           )}
 

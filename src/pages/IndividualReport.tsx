@@ -20,8 +20,12 @@ import {
   ChevronRight,
   HardHat,
   Layers,
-  Maximize2,
-  Info,
+  Send,
+  Building2,
+  Calendar,
+  Award,
+  FileText,
+  FileCheck,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -33,31 +37,52 @@ import {
   XAxis,
   YAxis,
   Tooltip,
+  Legend,
 } from 'recharts';
 import { api } from '../services/api';
-import { AnalysisReport, PersonDetection, SafetyAlert } from '../types';
+import { AnalysisReport, PersonDetection, SafetyAlert, CitationSource } from '../types';
+import { useTheme } from '../context/ThemeContext';
 
 interface IndividualReportProps {
   analysisId: string | null;
   onBackToDashboard: () => void;
   onBackToGallery: () => void;
+  onNavigateToInspectionReport?: (analysisId: string) => void;
 }
 
 export const IndividualReport: React.FC<IndividualReportProps> = ({
   analysisId,
   onBackToDashboard,
   onBackToGallery,
+  onNavigateToInspectionReport,
 }) => {
+  const { theme } = useTheme();
+  const isDark = theme === 'dark';
+
   const [report, setReport] = useState<AnalysisReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  
+
   // View controls
   const [viewMode, setViewMode] = useState<'overlay' | 'raw' | 'split'>('overlay');
   const [overlayOpacity, setOverlayOpacity] = useState<number>(0.95);
   const [selectedWorkerId, setSelectedWorkerId] = useState<string | null>(null);
   const [isReanalyzing, setIsReanalyzing] = useState(false);
-  const [customConf, setCustomConf] = useState(0.50);
+  const [customConf, setCustomConf] = useState(0.5);
+
+  // AI Conversation State (strictly scoped to this image / inspection)
+  const [chatMessages, setChatMessages] = useState<
+    Array<{
+      id: string;
+      role: 'user' | 'assistant';
+      content: string;
+      citations?: CitationSource[];
+      usedAI?: boolean;
+      timestamp: string;
+    }>
+  >([]);
+  const [chatInput, setChatInput] = useState('');
+  const [isAskingChat, setIsAskingChat] = useState(false);
 
   useEffect(() => {
     loadReport();
@@ -72,7 +97,7 @@ export const IndividualReport: React.FC<IndividualReportProps> = ({
           setReport(rep);
           if (rep.persons.length > 0) setSelectedWorkerId(rep.persons[0].id);
         } else {
-          setError('No inspection records available. Please upload a media file first.');
+          setError('No inspection records available. Please upload a workplace media file first.');
         }
       } catch (err: any) {
         setError(err.message || 'Failed to load report');
@@ -92,6 +117,101 @@ export const IndividualReport: React.FC<IndividualReportProps> = ({
       setError(err.message || 'Report not found');
     } finally {
       setLoading(false);
+    }
+  };
+
+  // Initialize image-specific AI conversation when report loads
+  useEffect(() => {
+    if (report) {
+      const totalW = report.persons.length;
+      const violationsCount = report.analysis.confirmed_violations;
+      const score = report.analysis.safety_score;
+      const initialWelcome = `Hello! I am the **SafeGuard Vision AI Safety Assistant** for **${report.media.original_name}** at ${report.media.site_name}.
+
+This image was evaluated with a **${score}% Overall Safety Score** and **${violationsCount} confirmed violation${violationsCount === 1 ? '' : 's'}** across ${totalW} detected worker${totalW === 1 ? '' : 's'}.
+
+I am grounded in this specific image's analysis and official OSHA regulations (including OSHA 1910.138 for gloves and OSHA 1910.135 for helmets). Ask me anything about this inspection!`;
+
+      setChatMessages([
+        {
+          id: `welcome-${report.analysis.id}`,
+          role: 'assistant',
+          content: initialWelcome,
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        },
+      ]);
+    }
+  }, [report?.analysis.id]);
+
+  const handleSendChat = async (questionText?: string) => {
+    const query = (questionText || chatInput).trim();
+    if (!query || !report) return;
+
+    const userMsg = {
+      id: `user-${Date.now()}`,
+      role: 'user' as const,
+      content: query,
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    };
+
+    setChatMessages((prev) => [...prev, userMsg]);
+    setChatInput('');
+    setIsAskingChat(true);
+
+    try {
+      const violationItems: any[] = [];
+      report.persons.forEach((w) => {
+        Object.entries(w.ppeChecks).forEach(([item, check]) => {
+          if (check.status === 'violation') {
+            violationItems.push({
+              workerTrackId: w.trackId,
+              item,
+              severity: item === 'helmet' ? 'Critical' : item === 'vest' ? 'High' : 'Medium',
+              status: check.status,
+              label: check.label,
+              confidence: check.confidence,
+            });
+          }
+        });
+      });
+
+      const compliantCount = report.persons.filter((p) => p.complianceStatus === 'Compliant').length;
+
+      const inspectionContext = {
+        analysisId: report.analysis.id,
+        mediaName: report.media.original_name,
+        siteName: report.media.site_name,
+        industry: report.media.industry,
+        totalPersons: report.persons.length,
+        compliantPersons: compliantCount,
+        safetyScore: report.analysis.safety_score,
+        riskScore: report.analysis.risk_score,
+        riskLevel: report.analysis.risk_level,
+        violations: violationItems,
+      };
+
+      const res = await api.askSafetyAssistant(query, inspectionContext);
+
+      const botMsg = {
+        id: `bot-${Date.now()}`,
+        role: 'assistant' as const,
+        content: res.answer,
+        citations: res.citations,
+        usedAI: res.usedAI,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      };
+
+      setChatMessages((prev) => [...prev, botMsg]);
+    } catch (err: any) {
+      const errorMsg = {
+        id: `bot-${Date.now()}`,
+        role: 'assistant' as const,
+        content: `Could not process query: ${err.message}. Please try again.`,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      };
+      setChatMessages((prev) => [...prev, errorMsg]);
+    } finally {
+      setIsAskingChat(false);
     }
   };
 
@@ -150,7 +270,7 @@ export const IndividualReport: React.FC<IndividualReportProps> = ({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `SafeGuard_Audit_${report.analysis.id}.csv`);
+    link.setAttribute('download', `SafeGuard_Inspection_${report.analysis.id}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -162,9 +282,9 @@ export const IndividualReport: React.FC<IndividualReportProps> = ({
 
   if (loading) {
     return (
-      <div className="p-12 flex flex-col items-center justify-center min-h-[60vh]">
-        <div className="w-10 h-10 border-3 border-teal-600 border-t-transparent rounded-full animate-spin mb-4" />
-        <p className="text-sm font-medium text-slate-600">Retrieving Full Analysis Report &amp; Detections...</p>
+      <div className="p-12 flex flex-col items-center justify-center min-h-[60vh] gap-3">
+        <div className="w-10 h-10 border-3 border-teal-600 border-t-transparent rounded-full animate-spin" />
+        <p className="text-sm font-medium text-slate-400">Loading Inspection &amp; YOLOv8 Detection Records...</p>
       </div>
     );
   }
@@ -172,16 +292,16 @@ export const IndividualReport: React.FC<IndividualReportProps> = ({
   if (error || !report) {
     return (
       <div className="p-8 max-w-xl mx-auto text-center space-y-4">
-        <div className="w-12 h-12 mx-auto rounded-full bg-red-100 text-red-600 flex items-center justify-center">
+        <div className="w-12 h-12 mx-auto rounded-full bg-red-500/10 text-red-500 border border-red-500/20 flex items-center justify-center">
           <AlertTriangle className="w-6 h-6" />
         </div>
-        <h3 className="text-base font-semibold text-slate-900">Report Unavailable</h3>
-        <p className="text-xs text-slate-500">{error || 'Could not locate analysis records.'}</p>
+        <h3 className="text-base font-semibold">Report Unavailable</h3>
+        <p className="text-xs text-slate-400">{error || 'Could not locate analysis records.'}</p>
         <button
           onClick={onBackToGallery}
-          className="px-4 py-2 bg-slate-900 text-white rounded-lg text-xs font-medium cursor-pointer"
+          className="px-4 py-2 bg-teal-600 hover:bg-teal-500 text-white rounded-lg text-xs font-medium cursor-pointer"
         >
-          Return to Media Gallery
+          Return to Reports Gallery
         </button>
       </div>
     );
@@ -190,31 +310,144 @@ export const IndividualReport: React.FC<IndividualReportProps> = ({
   const { analysis, media, persons, alerts } = report;
   const selectedWorker = persons.find((p) => p.id === selectedWorkerId) || persons[0];
 
-  // Dynamic calculation metrics
-  const totalChecks = analysis.metadata?.totalApplicableChecks || (persons.length * 5);
-  const totalWeightedChecks = analysis.metadata?.totalWeightedChecks || (totalChecks * 20);
-  const totalWeightedViolations = analysis.metadata?.totalWeightedViolations || (analysis.confirmed_violations * 25);
+  // Compliant vs Non-compliant calculation
+  const totalWorkers = persons.length;
+  const compliantWorkers = persons.filter((p) => p.complianceStatus === 'Compliant').length;
+  const nonCompliantWorkers = totalWorkers - compliantWorkers;
+
+  // Exact PPE Category Counts
+  const ppeCategories = [
+    { key: 'helmet', label: 'Safety Helmets' },
+    { key: 'vest', label: 'High-Vis Vests' },
+    { key: 'gloves', label: 'Safety Gloves' },
+    { key: 'safety_shoes', label: 'Safety Boots' },
+    { key: 'goggles', label: 'Eye Protection' },
+  ];
+
+  const categoryComplianceData = ppeCategories.map((cat) => {
+    let checked = 0;
+    let compliant = 0;
+    let violations = 0;
+    persons.forEach((p) => {
+      const check = p.ppeChecks[cat.key];
+      if (check) {
+        checked++;
+        if (check.status === 'compliant') compliant++;
+        else if (check.status === 'violation') violations++;
+      }
+    });
+    const complianceRate = checked > 0 ? Math.round((compliant / checked) * 100) : 100;
+    return {
+      category: cat.label,
+      compliant,
+      violations,
+      complianceRate,
+    };
+  });
+
+  // Compliance Donut Data
+  const complianceRate = analysis.metadata?.totalApplicableChecks
+    ? Math.round(
+        ((analysis.metadata.totalApplicableChecks - analysis.confirmed_violations) /
+          analysis.metadata.totalApplicableChecks) *
+          100
+      )
+    : analysis.safety_score;
+
+  const complianceDonutData = [
+    { name: 'Compliant Checks', value: Math.max(0, complianceRate) },
+    { name: 'Violations', value: Math.max(0, 100 - complianceRate) },
+  ];
+
+  // Worker Pie Data
+  const workerPieData = [
+    { name: 'Compliant Workers', value: compliantWorkers },
+    { name: 'Non-Compliant Workers', value: nonCompliantWorkers },
+  ];
+
+  // List of all detected violations for Risk Table
+  const detectedIssuesList: Array<{
+    id: string;
+    worker: string;
+    ppeCategory: string;
+    severity: string;
+    riskExplanation: string;
+    confidence: number;
+    correctiveAction: string;
+  }> = [];
+
+  persons.forEach((w, idx) => {
+    Object.entries(w.ppeChecks).forEach(([item, check]) => {
+      if (check.status === 'violation') {
+        let explanation = 'Exposure to potential industrial hazard without mandatory protective equipment.';
+        let action = 'Issue compliant PPE and halt work in active zone.';
+        let sev = 'High';
+
+        if (item === 'gloves') {
+          sev = 'High';
+          explanation = 'Bare hands detected. High risk of skin lacerations, chemical exposure, or thermal burns during handling.';
+          action = 'Immediately provide ANSI/ISEA 105 certified cut or chemical-resistant safety gloves.';
+        } else if (item === 'helmet') {
+          sev = 'Critical';
+          explanation = 'Unshielded head in designated hardhat zone. Risk of trauma from falling debris or structural impact.';
+          action = 'Halt task immediately. Issue ANSI Z89.1 certified Type I/II protective helmet before re-entry.';
+        } else if (item === 'vest') {
+          sev = 'High';
+          explanation = 'Absence of high-visibility safety garment. Operator blind spots and vehicle collision hazards.';
+          action = 'Equip worker with ANSI/ISEA 107 Class 2 or Class 3 reflective apparel.';
+        } else if (item === 'safety_shoes') {
+          sev = 'Medium';
+          explanation = 'Worker wearing standard non-reinforced footwear. Crushing injury hazards from falling/rolling stock.';
+          action = 'Mandate ASTM F2413 compliant steel-toe or composite safety boots.';
+        } else if (item === 'goggles') {
+          sev = 'Critical';
+          explanation = 'Unprotected eyes in proximity to flying fragments, dust, or fluid chemical splashes.';
+          action = 'Provide ANSI Z87.1 certified impact glasses or chemical splash goggles.';
+        }
+
+        detectedIssuesList.push({
+          id: `${w.id}-${item}`,
+          worker: `Worker #${idx + 1} (${w.trackId})`,
+          ppeCategory: item.replace('_', ' ').toUpperCase(),
+          severity: sev,
+          riskExplanation: explanation,
+          confidence: Math.round(check.confidence * 100),
+          correctiveAction: action,
+        });
+      }
+    });
+  });
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6 print:p-0">
-      {/* Top Action & Navigation Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4 p-4 bg-white border border-slate-200 rounded-xl shadow-xs print:hidden">
+    <div className={`p-6 max-w-7xl mx-auto space-y-8 ${isDark ? 'text-slate-100' : 'text-slate-900'} print:p-0 print:space-y-4`}>
+      {/* ==================== TOP NAVIGATION BAR ==================== */}
+      <div
+        className={`flex flex-wrap items-center justify-between gap-4 p-4 rounded-2xl border transition-colors shadow-xs print:hidden ${
+          isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
+        }`}
+      >
         <div className="flex items-center gap-3">
           <button
-            onClick={onBackToDashboard}
-            className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 transition-colors"
-            title="Return to Dashboard"
+            onClick={onBackToGallery}
+            className={`p-2 rounded-xl border transition-colors flex items-center gap-1.5 text-xs font-semibold ${
+              isDark
+                ? 'border-slate-800 hover:bg-slate-800 text-slate-300'
+                : 'border-slate-200 hover:bg-slate-100 text-slate-700'
+            }`}
+            title="Return to Reports Gallery"
           >
             <ArrowLeft className="w-4 h-4" />
+            <span>Back to All Reports</span>
           </button>
+
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-xs font-bold font-mono text-teal-700 bg-teal-50 px-2 py-0.5 rounded border border-teal-200">
+              <span className="text-xs font-bold font-mono px-2.5 py-0.5 rounded bg-teal-500/10 text-teal-400 border border-teal-500/20">
                 {analysis.id}
               </span>
-              <span className="text-xs font-semibold text-slate-800">{media.original_name}</span>
+              <span className="text-xs font-bold truncate max-w-xs">{media.original_name}</span>
             </div>
-            <div className="flex items-center gap-2 text-[11px] text-slate-500 mt-0.5">
+            <div className="flex items-center gap-2 text-[11px] text-slate-400 mt-0.5">
               <span>{media.site_name}</span>
               <span>·</span>
               <span>{media.industry}</span>
@@ -224,26 +457,41 @@ export const IndividualReport: React.FC<IndividualReportProps> = ({
           </div>
         </div>
 
-        {/* Action Buttons: Export CSV, PDF, Reanalyze */}
-        <div className="flex items-center gap-2">
-          <button
-            onClick={handleExportCSV}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-medium transition-colors cursor-pointer"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Export CSV</span>
-          </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onNavigateToInspectionReport && (
+            <button
+              onClick={() => onNavigateToInspectionReport(analysis.id)}
+              className="flex items-center gap-1.5 px-3.5 py-2 bg-gradient-to-r from-teal-600 to-indigo-600 hover:from-teal-500 hover:to-indigo-500 text-white rounded-xl text-xs font-semibold shadow-sm transition-all cursor-pointer"
+            >
+              <FileCheck className="w-3.5 h-3.5" />
+              <span>Full 8-Section Audit Doc</span>
+            </button>
+          )}
+
           <button
             onClick={handlePrintPDF}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-medium transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-teal-600 hover:bg-teal-500 text-white rounded-xl text-xs font-semibold shadow-sm transition-colors cursor-pointer"
           >
-            <Printer className="w-3.5 h-3.5 text-blue-600" />
-            <span>Export PDF</span>
+            <Printer className="w-3.5 h-3.5" />
+            <span>Download Report (PDF)</span>
           </button>
+
+          <button
+            onClick={handleExportCSV}
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
+              isDark ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700' : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-500" />
+            <span>CSV</span>
+          </button>
+
           <button
             onClick={handleReanalyze}
             disabled={isReanalyzing}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-medium shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer disabled:opacity-50 ${
+              isDark ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700' : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
+            }`}
           >
             <RotateCcw className={`w-3.5 h-3.5 ${isReanalyzing ? 'animate-spin' : ''}`} />
             <span>{isReanalyzing ? 'Re-running...' : 'Reanalyze'}</span>
@@ -251,138 +499,56 @@ export const IndividualReport: React.FC<IndividualReportProps> = ({
         </div>
       </div>
 
-      {/* Score Summary Metrics Row */}
-      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4">
-        {/* Safety Score */}
-        <div className="p-4 bg-white border border-slate-200 rounded-xl shadow-xs">
-          <p className="text-[11px] font-medium text-slate-500">Transparent Safety Score</p>
-          <div className="flex items-baseline gap-1 mt-1">
-            <span className={`text-2xl font-bold ${
-              analysis.safety_score >= 85
-                ? 'text-emerald-600'
-                : analysis.safety_score >= 70
-                ? 'text-amber-600'
-                : 'text-red-600'
-            }`}>
-              {analysis.safety_score}%
-            </span>
-          </div>
-          <p className="text-[10px] text-slate-400 mt-1">Clamped 0-100% Formula</p>
-        </div>
-
-        {/* Risk Score */}
-        <div className="p-4 bg-white border border-slate-200 rounded-xl shadow-xs">
-          <p className="text-[11px] font-medium text-slate-500">Workplace Risk Index</p>
-          <div className="flex items-baseline gap-1 mt-1">
-            <span className="text-2xl font-bold text-slate-900">{analysis.risk_score}%</span>
-          </div>
-          <span className={`inline-block text-[10px] font-bold px-1.5 py-0.5 rounded mt-1 ${
-            analysis.risk_level === 'Critical'
-              ? 'bg-red-100 text-red-700'
-              : analysis.risk_level === 'High'
-              ? 'bg-orange-100 text-orange-700'
-              : 'bg-emerald-100 text-emerald-700'
-          }`}>
-            {analysis.risk_level} Risk Level
-          </span>
-        </div>
-
-        {/* Persons Detected */}
-        <div className="p-4 bg-white border border-slate-200 rounded-xl shadow-xs">
-          <p className="text-[11px] font-medium text-slate-500">Visible Personnel</p>
-          <p className="text-2xl font-bold text-slate-900 mt-1">{analysis.total_persons}</p>
-          <p className="text-[10px] text-slate-400 mt-1">Distinct Workers Evaluated</p>
-        </div>
-
-        {/* Confirmed Violations */}
-        <div className="p-4 bg-white border border-slate-200 rounded-xl shadow-xs">
-          <p className="text-[11px] font-medium text-slate-500">Confirmed Violations</p>
-          <p className="text-2xl font-bold text-red-600 mt-1">{analysis.confirmed_violations}</p>
-          <p className="text-[10px] text-slate-400 mt-1">OSHA Policy Non-Compliance</p>
-        </div>
-
-        {/* Unverified Checks */}
-        <div className="p-4 bg-white border border-slate-200 rounded-xl shadow-xs">
-          <p className="text-[11px] font-medium text-slate-500">Uncertain / Occluded</p>
-          <p className="text-2xl font-bold text-amber-600 mt-1">{analysis.unverified_checks}</p>
-          <p className="text-[10px] text-slate-400 mt-1">Insufficient Line of Sight</p>
-        </div>
-
-        {/* Model & Latency */}
-        <div className="p-4 bg-white border border-slate-200 rounded-xl shadow-xs">
-          <p className="text-[11px] font-medium text-slate-500">Inference Engine</p>
-          <p className="text-xs font-semibold text-slate-800 mt-1 truncate">{analysis.model_name}</p>
-          <p className="text-[10px] text-slate-400 mt-1">{analysis.duration_ms}ms Latency</p>
-        </div>
-      </div>
-
-      {/* Transparent Calculation Breakdown Card */}
-      <div className="p-4 bg-gradient-to-r from-slate-900 to-slate-800 rounded-2xl text-white shadow-xs">
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3 pb-3 border-b border-slate-700/60">
+      {/* ==================== A. IMAGE OVERVIEW & VISUALIZER ==================== */}
+      <section className="space-y-4">
+        <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Info className="w-4 h-4 text-teal-400" />
-            <h3 className="text-xs font-bold tracking-wide uppercase text-teal-300">
-              Audit Transparency · Exact Mathematical Derivation for this Media
-            </h3>
+            <span className="w-6 h-6 rounded-full bg-teal-500/20 text-teal-400 font-bold text-xs flex items-center justify-center">
+              A
+            </span>
+            <h2 className="text-base font-bold">Image Overview &amp; Visual Detections</h2>
           </div>
-          <span className="text-[11px] font-mono text-slate-400">
-            Formula: Safety Score = 100 × (1 − Σ(Violations × Weight) ÷ Σ(Total Checks × Weight))
-          </span>
+          <span className="text-xs text-slate-400">YOLOv8 Edge Detections Overlay</span>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-3 text-xs">
-          <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/50">
-            <span className="text-slate-400 text-[11px]">Total Applicable Checks</span>
-            <p className="text-base font-bold text-white mt-0.5">
-              {persons.length} Workers × {Object.keys(persons[0]?.ppeChecks || {}).length || 5} PPE Items = {totalChecks} Checks
-            </p>
-          </div>
-          <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/50">
-            <span className="text-slate-400 text-[11px]">Weighted Penalty Calculation</span>
-            <p className="text-base font-bold text-amber-300 mt-0.5">
-              100 × (1 − {totalWeightedViolations} ÷ {totalWeightedChecks}) = {analysis.safety_score}%
-            </p>
-          </div>
-          <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/50">
-            <span className="text-slate-400 text-[11px]">Assigned Risk Classification</span>
-            <p className="text-base font-bold text-teal-300 mt-0.5">
-              {analysis.risk_score}% Risk Index → {analysis.risk_level} Hazard
-            </p>
-          </div>
-        </div>
-      </div>
 
-      {/* Main Inspection Split Grid: Media Visualizer vs. Person-Wise Audit */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left: Media Inspection Viewer (7 cols) */}
-        <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-              <Eye className="w-4 h-4 text-teal-600" />
-              Surveillance Feed &amp; YOLOv8 Detection Overlay
-            </h3>
+        <div
+          className={`rounded-2xl border p-5 shadow-xs space-y-4 ${
+            isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-700/40">
+            <div>
+              <h3 className="text-sm font-bold flex items-center gap-2">
+                <Eye className="w-4 h-4 text-teal-500" />
+                Workplace Surveillance Feed · {media.original_name}
+              </h3>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Uploaded: {new Date(media.created_at).toLocaleString()} · Analyzed: {new Date(analysis.created_at).toLocaleString()}
+              </p>
+            </div>
 
             {/* View Mode Switcher */}
-            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg text-xs font-medium">
+            <div className={`flex items-center gap-1 p-1 rounded-xl text-xs font-medium ${isDark ? 'bg-slate-950 border border-slate-800' : 'bg-slate-100'}`}>
               <button
                 onClick={() => setViewMode('overlay')}
-                className={`px-3 py-1 rounded-md transition-colors ${
-                  viewMode === 'overlay' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                className={`px-3 py-1 rounded-lg transition-colors ${
+                  viewMode === 'overlay' ? 'bg-teal-600 text-white shadow-xs' : 'text-slate-400 hover:text-white'
                 }`}
               >
                 Annotated Overlay
               </button>
               <button
                 onClick={() => setViewMode('raw')}
-                className={`px-3 py-1 rounded-md transition-colors ${
-                  viewMode === 'raw' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                className={`px-3 py-1 rounded-lg transition-colors ${
+                  viewMode === 'raw' ? 'bg-teal-600 text-white shadow-xs' : 'text-slate-400 hover:text-white'
                 }`}
               >
-                Clean Raw Feed
+                Clean Raw Image
               </button>
               <button
                 onClick={() => setViewMode('split')}
-                className={`px-3 py-1 rounded-md transition-colors ${
-                  viewMode === 'split' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                className={`px-3 py-1 rounded-lg transition-colors ${
+                  viewMode === 'split' ? 'bg-teal-600 text-white shadow-xs' : 'text-slate-400 hover:text-white'
                 }`}
               >
                 Side-by-Side
@@ -390,10 +556,10 @@ export const IndividualReport: React.FC<IndividualReportProps> = ({
             </div>
           </div>
 
-          {/* Opacity slider for annotated overlay */}
+          {/* Opacity slider */}
           {viewMode === 'overlay' && (
-            <div className="flex items-center justify-between px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs">
-              <span className="text-slate-600 font-medium">YOLOv8 Bounding Box Intensity:</span>
+            <div className={`flex items-center justify-between px-3.5 py-2 rounded-xl text-xs ${isDark ? 'bg-slate-950/70 border border-slate-800' : 'bg-slate-50 border border-slate-200'}`}>
+              <span className="text-slate-400 font-medium">YOLOv8 Detection Overlay Opacity:</span>
               <div className="flex items-center gap-2">
                 <input
                   type="range"
@@ -402,66 +568,54 @@ export const IndividualReport: React.FC<IndividualReportProps> = ({
                   step="0.05"
                   value={overlayOpacity}
                   onChange={(e) => setOverlayOpacity(parseFloat(e.target.value))}
-                  className="w-28 accent-teal-600 cursor-pointer"
+                  className="w-28 accent-teal-500 cursor-pointer"
                 />
-                <span className="font-mono text-slate-700 font-bold">{Math.round(overlayOpacity * 100)}%</span>
+                <span className="font-mono font-bold">{Math.round(overlayOpacity * 100)}%</span>
               </div>
             </div>
           )}
 
-          {/* Media Viewer: ALWAYS displays the real original image in full color, never blacked out! */}
+          {/* Full Color Original Image Display (never blacked out) */}
           {viewMode === 'split' ? (
-            <div className="grid grid-cols-2 gap-3">
-              {/* Raw Image */}
-              <div className="relative rounded-xl overflow-hidden bg-slate-900 border border-slate-200">
-                <img
-                  src={media.file_path}
-                  alt="Raw surveillance feed"
-                  className="w-full h-auto object-contain"
-                />
-                <span className="absolute top-2 left-2 px-2 py-0.5 rounded text-[10px] font-bold bg-slate-900/80 text-white">
-                  RAW FEED
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="relative rounded-xl overflow-hidden bg-slate-950 border border-slate-800 flex items-center justify-center">
+                <img src={media.file_path} alt="Raw surveillance feed" className="w-full h-auto object-contain max-h-[460px]" />
+                <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded text-[10px] font-bold bg-slate-900/80 text-white">
+                  RAW ORIGINAL IMAGE
                 </span>
               </div>
-              {/* Annotated Image */}
-              <div className="relative rounded-xl overflow-hidden bg-slate-900 border border-slate-200">
-                <img
-                  src={media.processed_path || media.file_path}
-                  alt="YOLOv8 Annotated"
-                  className="w-full h-auto object-contain"
-                />
-                <span className="absolute top-2 left-2 px-2 py-0.5 rounded text-[10px] font-bold bg-teal-600 text-white">
-                  YOLOv8 DETECTIONS
+              <div className="relative rounded-xl overflow-hidden bg-slate-950 border border-slate-800 flex items-center justify-center">
+                <img src={media.processed_path || media.file_path} alt="YOLOv8 Annotated" className="w-full h-auto object-contain max-h-[460px]" />
+                <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded text-[10px] font-bold bg-teal-600 text-white">
+                  YOLOv8 ANNOTATED
                 </span>
               </div>
             </div>
           ) : (
-            <div className="relative rounded-xl overflow-hidden bg-slate-900 border border-slate-300 min-h-[380px] flex items-center justify-center">
-              {/* 1. Underlying Real Original Image (Always visible in full color!) */}
+            <div className="relative rounded-xl overflow-hidden bg-slate-950 border border-slate-800 min-h-[380px] flex items-center justify-center">
+              {/* Underlying Original Image in full color */}
               <img
                 src={media.file_path}
                 alt="Workplace Surveillance Feed"
-                className="w-full h-auto max-h-[520px] object-contain"
+                className="w-full h-auto max-h-[500px] object-contain"
               />
 
-              {/* 2. Overlaid Interactive SVG Bounding Boxes (Drawn directly on top of the original image!) */}
+              {/* Overlaid Interactive SVG Bounding Boxes */}
               {viewMode === 'overlay' && (
                 <svg
                   viewBox="0 0 1280 720"
                   className="absolute inset-0 w-full h-full pointer-events-none transition-opacity duration-200"
                   style={{ opacity: overlayOpacity }}
                 >
-                  {/* Top HUD Tag */}
-                  <rect x="16" y="16" width="380" height="38" fill="rgba(15, 23, 42, 0.88)" rx="6" stroke="#334155" stroke-width="1" />
+                  <rect x="16" y="16" width="380" height="38" fill="rgba(15, 23, 42, 0.90)" rx="6" stroke="#334155" strokeWidth="1" />
                   <circle cx="34" cy="35" r="5" fill="#10b981" />
-                  <text x="48" y="32" fill="#f8fafc" font-family="system-ui, sans-serif" font-size="11" font-weight="bold">
-                    YOLOv8 PPE ANALYZER · REAL-TIME SPATIAL ASSOCIATION
+                  <text x="48" y="32" fill="#f8fafc" fontFamily="system-ui, sans-serif" fontSize="11" fontWeight="bold">
+                    YOLOv8 PPE ANALYZER · REAL-TIME DETECTION
                   </text>
-                  <text x="48" y="45" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="9">
+                  <text x="48" y="45" fill="#94a3b8" fontFamily="system-ui, sans-serif" fontSize="9">
                     {media.site_name} · {persons.length} Visible Personnel
                   </text>
 
-                  {/* Render Worker Bounding Boxes */}
                   {persons.map((w, idx) => {
                     const isSelected = selectedWorker?.id === w.id;
                     const { x, y, width: bw, height: bh } = w.bbox;
@@ -480,196 +634,39 @@ export const IndividualReport: React.FC<IndividualReportProps> = ({
                       ? 'rgba(16, 185, 129, 0.92)'
                       : 'rgba(245, 158, 11, 0.92)';
 
-                    // Sub-boxes
-                    const helmetBox = { x: x + bw * 0.18, y: y - 2, w: bw * 0.64, h: bh * 0.20 };
-                    const gogglesBox = { x: x + bw * 0.24, y: y + bh * 0.08, w: bw * 0.52, h: bh * 0.10 };
-                    const vestBox = { x: x + bw * 0.10, y: y + bh * 0.20, w: bw * 0.80, h: bh * 0.40 };
-                    const glovesLeftBox = { x: x - bw * 0.08, y: y + bh * 0.44, w: bw * 0.26, h: bh * 0.18 };
-                    const glovesRightBox = { x: x + bw * 0.82, y: y + bh * 0.44, w: bw * 0.26, h: bh * 0.18 };
-                    const shoesBox = { x: x + bw * 0.06, y: y + bh * 0.82, w: bw * 0.88, h: bh * 0.18 };
-
                     const helmet = w.ppeChecks['helmet'];
-                    const goggles = w.ppeChecks['goggles'];
                     const vest = w.ppeChecks['vest'];
                     const gloves = w.ppeChecks['gloves'];
-                    const shoes = w.ppeChecks['safety_shoes'];
-
-                    const helmetColor = helmet?.status === 'violation' ? '#ef4444' : helmet?.status === 'compliant' ? '#10b981' : '#f59e0b';
-                    const gogglesColor = goggles?.status === 'violation' ? '#ef4444' : goggles?.status === 'compliant' ? '#10b981' : '#f59e0b';
-                    const vestColor = vest?.status === 'violation' ? '#ef4444' : vest?.status === 'compliant' ? '#10b981' : '#f59e0b';
-                    const glovesColor = gloves?.status === 'violation' ? '#ef4444' : gloves?.status === 'compliant' ? '#10b981' : '#f59e0b';
-                    const shoesColor = shoes?.status === 'violation' ? '#ef4444' : shoes?.status === 'compliant' ? '#10b981' : '#f59e0b';
 
                     return (
-                      <g key={w.id} className="transition-all">
-                        {/* Main Bounding Box */}
+                      <g key={w.id}>
                         <rect
                           x={x}
                           y={y}
                           width={bw}
                           height={bh}
-                          fill={isSelected ? 'rgba(56, 189, 248, 0.15)' : 'rgba(15, 23, 42, 0.05)'}
+                          fill={isSelected ? 'rgba(56, 189, 248, 0.12)' : 'rgba(15, 23, 42, 0.05)'}
                           stroke={borderColor}
                           strokeWidth={isSelected ? 4 : 3}
                           rx="4"
                         />
-
-                        {/* Top Header Pill */}
                         <rect
                           x={x}
-                          y={Math.max(10, y - 28)}
+                          y={Math.max(10, y - 26)}
                           width={Math.max(220, bw)}
-                          height={26}
+                          height={24}
                           fill={bgHeader}
                           rx="4"
                         />
                         <text
-                          x={x + 8}
-                          y={Math.max(10, y - 28) + 17}
+                          x={x + 6}
+                          y={Math.max(10, y - 26) + 16}
                           fill="#ffffff"
                           fontFamily="system-ui, sans-serif"
-                          fontSize="11"
+                          fontSize="10"
                           fontWeight="bold"
                         >
                           Worker #{idx + 1} [{w.trackId}] · {w.complianceStatus}
-                        </text>
-
-                        {/* Sub-box: Helmet */}
-                        <rect
-                          x={helmetBox.x}
-                          y={helmetBox.y}
-                          width={helmetBox.w}
-                          height={helmetBox.h}
-                          fill="none"
-                          stroke={helmetColor}
-                          strokeWidth="2"
-                          strokeDasharray="4,2"
-                          rx="2"
-                        />
-                        <text
-                          x={helmetBox.x + 4}
-                          y={helmetBox.y + 14}
-                          fill={helmetColor}
-                          fontFamily="system-ui, sans-serif"
-                          fontSize="10"
-                          fontWeight="bold"
-                        >
-                          Helmet: {helmet?.status === 'compliant' ? 'OK' : helmet?.status === 'violation' ? 'MISSING' : 'UNVERIFIED'}
-                        </text>
-
-                        {/* Sub-box: Goggles */}
-                        {goggles && (
-                          <g>
-                            <rect
-                              x={gogglesBox.x}
-                              y={gogglesBox.y}
-                              width={gogglesBox.w}
-                              height={gogglesBox.h}
-                              fill="none"
-                              stroke={gogglesColor}
-                              strokeWidth="1.5"
-                              strokeDasharray="3,2"
-                              rx="2"
-                            />
-                            <text
-                              x={gogglesBox.x + 2}
-                              y={gogglesBox.y + 10}
-                              fill={gogglesColor}
-                              fontFamily="system-ui, sans-serif"
-                              fontSize="9"
-                              fontWeight="bold"
-                            >
-                              Eyes: {goggles.status === 'compliant' ? 'OK' : goggles.status === 'violation' ? 'MISSING' : 'UNVERIFIED'}
-                            </text>
-                          </g>
-                        )}
-
-                        {/* Sub-box: Vest */}
-                        <rect
-                          x={vestBox.x}
-                          y={vestBox.y}
-                          width={vestBox.w}
-                          height={vestBox.h}
-                          fill="none"
-                          stroke={vestColor}
-                          strokeWidth="2"
-                          strokeDasharray="4,2"
-                          rx="2"
-                        />
-                        <text
-                          x={vestBox.x + 4}
-                          y={vestBox.y + 16}
-                          fill={vestColor}
-                          fontFamily="system-ui, sans-serif"
-                          fontSize="10"
-                          fontWeight="bold"
-                        >
-                          Vest: {vest?.status === 'compliant' ? 'OK' : vest?.status === 'violation' ? 'MISSING' : 'UNVERIFIED'}
-                        </text>
-
-                        {/* Sub-boxes: Hands / Gloves */}
-                        <rect
-                          x={glovesLeftBox.x}
-                          y={glovesLeftBox.y}
-                          width={glovesLeftBox.w}
-                          height={glovesLeftBox.h}
-                          fill={gloves?.status === 'violation' ? 'rgba(239, 68, 68, 0.20)' : 'none'}
-                          stroke={glovesColor}
-                          strokeWidth="2"
-                          strokeDasharray="3,2"
-                          rx="3"
-                        />
-                        <rect
-                          x={glovesRightBox.x}
-                          y={glovesRightBox.y}
-                          width={glovesRightBox.w}
-                          height={glovesRightBox.h}
-                          fill={gloves?.status === 'violation' ? 'rgba(239, 68, 68, 0.20)' : 'none'}
-                          stroke={glovesColor}
-                          strokeWidth="2"
-                          strokeDasharray="3,2"
-                          rx="3"
-                        />
-                        <rect
-                          x={Math.max(10, glovesLeftBox.x - 10)}
-                          y={glovesLeftBox.y + glovesLeftBox.h + 2}
-                          width={Math.max(160, bw * 0.8)}
-                          height={18}
-                          fill={gloves?.status === 'violation' ? '#ef4444' : gloves?.status === 'compliant' ? '#10b981' : '#f59e0b'}
-                          rx="3"
-                        />
-                        <text
-                          x={Math.max(14, glovesLeftBox.x - 6)}
-                          y={glovesLeftBox.y + glovesLeftBox.h + 14}
-                          fill="#ffffff"
-                          fontFamily="system-ui, sans-serif"
-                          fontSize="9"
-                          fontWeight="bold"
-                        >
-                          GLOVES: {gloves?.status === 'compliant' ? 'VERIFIED OK' : gloves?.status === 'violation' ? 'MISSING / BARE HANDS' : 'UNVERIFIED'}
-                        </text>
-
-                        {/* Sub-box: Shoes */}
-                        <rect
-                          x={shoesBox.x}
-                          y={shoesBox.y}
-                          width={shoesBox.w}
-                          height={shoesBox.h}
-                          fill="none"
-                          stroke={shoesColor}
-                          strokeWidth="1.5"
-                          strokeDasharray="3,2"
-                          rx="2"
-                        />
-                        <text
-                          x={shoesBox.x + 4}
-                          y={shoesBox.y + 14}
-                          fill={shoesColor}
-                          fontFamily="system-ui, sans-serif"
-                          fontSize="9"
-                          fontWeight="bold"
-                        >
-                          Boots: {shoes?.status === 'compliant' ? 'OK' : shoes?.status === 'violation' ? 'MISSING' : 'UNVERIFIED'}
                         </text>
                       </g>
                     );
@@ -679,170 +676,518 @@ export const IndividualReport: React.FC<IndividualReportProps> = ({
             </div>
           )}
 
-          {/* Legend */}
-          <div className="flex flex-wrap items-center justify-between text-xs text-slate-600 p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
-            <span className="font-semibold text-slate-700">Detection Legend:</span>
-            <span className="flex items-center gap-1.5">
+          {/* Legend Strip */}
+          <div className={`flex flex-wrap items-center justify-between text-xs p-3 rounded-xl border ${isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+            <span className="font-semibold">Detection Legend:</span>
+            <span className="flex items-center gap-1.5 text-emerald-400">
               <span className="w-3 h-3 rounded-sm bg-emerald-500" /> Compliant PPE (Verified)
             </span>
-            <span className="flex items-center gap-1.5">
+            <span className="flex items-center gap-1.5 text-red-400">
               <span className="w-3 h-3 rounded-sm bg-red-500" /> Confirmed Violation (Alert)
             </span>
-            <span className="flex items-center gap-1.5">
+            <span className="flex items-center gap-1.5 text-amber-400">
               <span className="w-3 h-3 rounded-sm bg-amber-500" /> Unable to Verify (Occluded)
             </span>
           </div>
         </div>
+      </section>
 
-        {/* Right: Worker-wise Detail Inspector (5 cols) */}
-        <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
-          <div>
-            <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-              <Users className="w-4 h-4 text-teal-600" />
-              Person-by-Person PPE Audit
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Click a worker track to highlight their bounding box and view equipment breakdown
+      {/* ==================== B. SAFETY ANALYSIS METRICS ==================== */}
+      <section className="space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="w-6 h-6 rounded-full bg-teal-500/20 text-teal-400 font-bold text-xs flex items-center justify-center">
+              B
+            </span>
+            <h2 className="text-base font-bold">Safety Analysis &amp; Compliance Audit</h2>
+          </div>
+          <span className="text-xs text-slate-400">Exact Database Calculation Values</span>
+        </div>
+
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          {/* Overall Safety Score */}
+          <div className={`p-5 rounded-2xl border ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-xs'}`}>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Overall Safety Score</span>
+            <div className="flex items-baseline gap-2 mt-1">
+              <span
+                className={`text-3xl font-extrabold ${
+                  analysis.safety_score >= 85
+                    ? 'text-emerald-400'
+                    : analysis.safety_score >= 70
+                    ? 'text-amber-400'
+                    : 'text-red-400'
+                }`}
+              >
+                {analysis.safety_score}%
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-400 mt-1">OSHA Weighted Algorithm</p>
+          </div>
+
+          {/* Compliance Percentage */}
+          <div className={`p-5 rounded-2xl border ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-xs'}`}>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">PPE Compliance %</span>
+            <div className="flex items-baseline gap-2 mt-1">
+              <span className="text-3xl font-extrabold text-teal-400">{complianceRate}%</span>
+            </div>
+            <p className="text-[11px] text-slate-400 mt-1">Across all inspected PPE categories</p>
+          </div>
+
+          {/* Compliant vs Non-Compliant Workers */}
+          <div className={`p-5 rounded-2xl border ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-xs'}`}>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Workers Status</span>
+            <div className="flex items-baseline gap-2 mt-1">
+              <span className="text-3xl font-extrabold text-emerald-400">{compliantWorkers}</span>
+              <span className="text-xs text-slate-400">/ {totalWorkers} Compliant</span>
+            </div>
+            <p className={`text-[11px] mt-1 ${nonCompliantWorkers > 0 ? 'text-red-400 font-medium' : 'text-slate-400'}`}>
+              {nonCompliantWorkers > 0 ? `${nonCompliantWorkers} non-compliant worker(s)` : '100% compliant personnel'}
             </p>
           </div>
 
-          {/* Worker Selector Pills */}
-          <div className="flex flex-wrap gap-2">
-            {persons.map((w, idx) => {
-              const isSelected = selectedWorker?.id === w.id;
-              const hasViolation = w.complianceStatus === 'Violation detected';
-              return (
-                <button
-                  key={w.id}
-                  onClick={() => setSelectedWorkerId(w.id)}
-                  className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
-                    isSelected
-                      ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                      : hasViolation
-                      ? 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
-                      : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                  }`}
-                >
-                  <span className="w-2 h-2 rounded-full" style={{ backgroundColor: hasViolation ? '#ef4444' : '#10b981' }} />
-                  <span>Worker #{idx + 1} [{w.trackId}]</span>
-                </button>
-              );
-            })}
+          {/* Confirmed Violations & Risk Level */}
+          <div className={`p-5 rounded-2xl border ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-xs'}`}>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Violations &amp; Risk</span>
+            <div className="flex items-baseline gap-2 mt-1">
+              <span className={`text-3xl font-extrabold ${analysis.confirmed_violations > 0 ? 'text-red-400' : 'text-emerald-400'}`}>
+                {analysis.confirmed_violations}
+              </span>
+              <span className="text-xs font-bold text-slate-400">({analysis.risk_level} Risk)</span>
+            </div>
+            <p className="text-[11px] text-slate-400 mt-1">{analysis.risk_score}% Workplace Risk Index</p>
           </div>
+        </div>
+      </section>
 
-          {/* Detailed Selected Worker Card */}
-          {selectedWorker && (
-            <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
-              <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
-                <div>
-                  <h4 className="text-xs font-bold text-slate-900">
-                    Inspection Details · {selectedWorker.trackId}
-                  </h4>
-                  <p className="text-[11px] text-slate-500">
-                    Bounding Box: [{selectedWorker.bbox.x}, {selectedWorker.bbox.y}, {selectedWorker.bbox.width}x{selectedWorker.bbox.height}]
-                  </p>
-                </div>
-                <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                  selectedWorker.complianceStatus === 'Violation detected'
-                    ? 'bg-red-100 text-red-700 border border-red-200'
-                    : 'bg-emerald-100 text-emerald-700 border border-emerald-200'
-                }`}>
-                  {selectedWorker.complianceStatus}
-                </span>
-              </div>
+      {/* ==================== C. VISUAL CHARTS ==================== */}
+      <section className="space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="w-6 h-6 rounded-full bg-teal-500/20 text-teal-400 font-bold text-xs flex items-center justify-center">
+              C
+            </span>
+            <h2 className="text-base font-bold">Visual Analytics &amp; Compliance Charts</h2>
+          </div>
+          <span className="text-xs text-slate-400">Categorical Breakdown</span>
+        </div>
 
-              {/* Itemized PPE checklist */}
-              <div className="space-y-2">
-                {Object.entries(selectedWorker.ppeChecks).map(([ppeKey, check]) => {
-                  const isGloveViolation = ppeKey === 'gloves' && check.status === 'violation';
-                  return (
-                    <div
-                      key={ppeKey}
-                      className={`p-2.5 rounded-lg border transition-all ${
-                        check.status === 'violation'
-                          ? 'bg-red-50/60 border-red-200'
-                          : check.status === 'compliant'
-                          ? 'bg-white border-slate-200'
-                          : 'bg-amber-50/50 border-amber-200'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          {check.status === 'compliant' ? (
-                            <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                          ) : check.status === 'violation' ? (
-                            <XCircle className="w-4 h-4 text-red-500 shrink-0" />
-                          ) : (
-                            <HelpCircle className="w-4 h-4 text-amber-500 shrink-0" />
-                          )}
-                          <div>
-                            <p className="text-xs font-semibold text-slate-800 capitalize flex items-center gap-1.5">
-                              <span>{ppeKey.replace('_', ' ')}</span>
-                              {check.status === 'violation' && (
-                                <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-red-100 text-red-700">
-                                  VIOLATION
-                                </span>
-                              )}
-                            </p>
-                            <p className={`text-[10px] ${check.status === 'violation' ? 'text-red-600 font-medium' : 'text-slate-400'}`}>
-                              {check.label}
-                            </p>
-                          </div>
-                        </div>
-                        <div className="text-right">
-                          <span className="text-xs font-bold font-mono text-slate-700">
-                            {Math.round(check.confidence * 100)}%
-                          </span>
-                          <p className="text-[9px] text-slate-400">Model Conf.</p>
-                        </div>
-                      </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {/* Chart 1: Donut Chart - Overall PPE Compliance */}
+          <div
+            className={`p-5 rounded-2xl border space-y-3 flex flex-col justify-between ${
+              isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-xs'
+            }`}
+          >
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">PPE Compliance Ratio</h3>
+              <p className="text-xs text-slate-400 mt-0.5">Compliant gear checks vs. identified non-compliance</p>
+            </div>
 
-                      {/* Explicit Hand Protection Hazard Alert for Missing Gloves */}
-                      {isGloveViolation && (
-                        <div className="mt-2 pt-2 border-t border-red-200/80 text-[10px] text-red-700 bg-red-100/50 p-1.5 rounded flex items-start gap-1.5">
-                          <AlertTriangle className="w-3.5 h-3.5 text-red-600 shrink-0 mt-0.5" />
-                          <span>
-                            <strong>OSHA 1910.138 Hand Hazard:</strong> Bare hands detected in machinery/handling zone. Worker requires certified cut, abrasion, or chemical-resistant safety gloves.
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
+            <div className="h-56 relative flex items-center justify-center">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={complianceDonutData}
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={55}
+                    outerRadius={75}
+                    paddingAngle={4}
+                    dataKey="value"
+                  >
+                    <Cell fill="#14b8a6" />
+                    <Cell fill="#ef4444" />
+                  </Pie>
+                  <Tooltip />
+                </PieChart>
+              </ResponsiveContainer>
+              <div className="absolute text-center">
+                <span className="text-2xl font-bold block">{complianceRate}%</span>
+                <span className="text-[10px] text-slate-400 uppercase tracking-wider">Compliance</span>
               </div>
             </div>
-          )}
 
-          {/* Alerts Generated From This Analysis */}
-          <div>
-            <h4 className="text-xs font-bold text-slate-900 mb-2">
-              Generated In-Application Safety Alerts ({alerts.length})
-            </h4>
-            {alerts.length === 0 ? (
-              <p className="text-xs text-slate-500 p-3 bg-slate-50 rounded-lg text-center">
-                No active safety violation alerts generated for this media.
-              </p>
-            ) : (
-              <div className="space-y-2 max-h-48 overflow-y-auto">
-                {alerts.map((alt) => (
-                  <div
-                    key={alt.id}
-                    className="p-2.5 rounded-lg border border-red-200 bg-red-50/50 flex items-start gap-2 text-xs"
+            <div className="flex items-center justify-center gap-4 text-xs">
+              <span className="flex items-center gap-1.5 text-teal-400 font-medium">
+                <span className="w-2.5 h-2.5 rounded-full bg-teal-500" /> Compliant: {complianceRate}%
+              </span>
+              <span className="flex items-center gap-1.5 text-red-400 font-medium">
+                <span className="w-2.5 h-2.5 rounded-full bg-red-500" /> Violations: {100 - complianceRate}%
+              </span>
+            </div>
+          </div>
+
+          {/* Chart 2: Worker Compliance Status */}
+          <div
+            className={`p-5 rounded-2xl border space-y-3 flex flex-col justify-between ${
+              isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-xs'
+            }`}
+          >
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">Worker Safety Audit</h3>
+              <p className="text-xs text-slate-400 mt-0.5">Compliant versus non-compliant workforce distribution</p>
+            </div>
+
+            <div className="h-56 relative flex items-center justify-center">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={workerPieData}
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={50}
+                    outerRadius={72}
+                    paddingAngle={3}
+                    dataKey="value"
                   >
-                    <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-                    <div>
-                      <p className="font-semibold text-red-900">{alt.message}</p>
-                      <p className="text-[10px] text-red-700 mt-0.5">
-                        Severity: {alt.severity} · Status: {alt.status}
-                      </p>
-                    </div>
+                    <Cell fill="#10b981" />
+                    <Cell fill="#f43f5e" />
+                  </Pie>
+                  <Tooltip />
+                </PieChart>
+              </ResponsiveContainer>
+              <div className="absolute text-center">
+                <span className="text-2xl font-bold block">{totalWorkers}</span>
+                <span className="text-[10px] text-slate-400 uppercase tracking-wider">Total Workers</span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-center gap-4 text-xs">
+              <span className="flex items-center gap-1.5 text-emerald-400 font-medium">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> {compliantWorkers} Compliant
+              </span>
+              <span className="flex items-center gap-1.5 text-rose-400 font-medium">
+                <span className="w-2.5 h-2.5 rounded-full bg-rose-500" /> {nonCompliantWorkers} Missing PPE
+              </span>
+            </div>
+          </div>
+
+          {/* Chart 3: Category-wise Compliance Bar Chart */}
+          <div
+            className={`p-5 rounded-2xl border space-y-3 flex flex-col justify-between md:col-span-2 lg:col-span-1 ${
+              isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-xs'
+            }`}
+          >
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">Category Compliance Rates</h3>
+              <p className="text-xs text-slate-400 mt-0.5">Compliance rate by mandatory gear category</p>
+            </div>
+
+            <div className="h-56">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={categoryComplianceData} layout="vertical" margin={{ top: 5, right: 15, left: 10, bottom: 5 }}>
+                  <XAxis type="number" domain={[0, 100]} unit="%" tick={{ fontSize: 10 }} />
+                  <YAxis type="category" dataKey="category" width={85} tick={{ fontSize: 10 }} />
+                  <Tooltip formatter={(value: any) => [`${value}% Compliance`, 'Rate']} />
+                  <Bar dataKey="complianceRate" fill="#0d9488" radius={[0, 4, 4, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+
+            <div className="flex items-center justify-between text-[11px] text-slate-400 pt-2 border-t border-slate-700/40">
+              <span>Low Compliance (&lt;80%): Alert</span>
+              <span className="text-emerald-400 font-semibold">Goal: 100% Zero Harm</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ==================== D. RISK ANALYSIS TABLE ==================== */}
+      <section className="space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="w-6 h-6 rounded-full bg-teal-500/20 text-teal-400 font-bold text-xs flex items-center justify-center">
+              D
+            </span>
+            <h2 className="text-base font-bold">Risk Analysis &amp; Detected Safety Issues</h2>
+          </div>
+          <span className="text-xs text-slate-400">{detectedIssuesList.length} Active Non-Compliance Items</span>
+        </div>
+
+        <div
+          className={`rounded-2xl border overflow-hidden shadow-xs ${
+            isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
+          }`}
+        >
+          {detectedIssuesList.length === 0 ? (
+            <div className="p-8 text-center space-y-2">
+              <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto" />
+              <h4 className="text-sm font-semibold">Zero Safety Violations Detected</h4>
+              <p className="text-xs text-slate-400 max-w-sm mx-auto">
+                All personnel observed in this image fully comply with designated hardhat, high-vis vest, protective gloves, and safety footwear protocols.
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className={`border-b ${isDark ? 'bg-slate-950/70 border-slate-800 text-slate-400' : 'bg-slate-50 border-slate-200 text-slate-600'}`}>
+                    <th className="py-3 px-4 font-semibold">Personnel</th>
+                    <th className="py-3 px-4 font-semibold">Safety Issue / PPE</th>
+                    <th className="py-3 px-4 font-semibold">Severity</th>
+                    <th className="py-3 px-4 font-semibold">Risk Explanation</th>
+                    <th className="py-3 px-4 font-semibold text-center">Confidence</th>
+                    <th className="py-3 px-4 font-semibold">Recommended Corrective Action</th>
+                  </tr>
+                </thead>
+                <tbody className={`divide-y ${isDark ? 'divide-slate-800' : 'divide-slate-200'}`}>
+                  {detectedIssuesList.map((issue) => (
+                    <tr key={issue.id} className={`${isDark ? 'hover:bg-slate-800/40' : 'hover:bg-slate-50/80'} transition-colors`}>
+                      <td className="py-3 px-4 font-medium whitespace-nowrap">
+                        <span className="font-mono text-teal-400">{issue.worker}</span>
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-800 border border-slate-700">
+                          {issue.ppeCategory}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                            issue.severity === 'Critical'
+                              ? 'bg-red-500/15 text-red-400 border-red-500/30'
+                              : 'bg-amber-500/15 text-amber-400 border-amber-500/30'
+                          }`}
+                        >
+                          {issue.severity}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 max-w-xs text-slate-300 leading-snug">
+                        {issue.riskExplanation}
+                      </td>
+                      <td className="py-3 px-4 text-center font-mono font-bold text-teal-400">
+                        {issue.confidence}%
+                      </td>
+                      <td className="py-3 px-4 max-w-sm text-slate-300 leading-snug">
+                        {issue.correctiveAction}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* ==================== E. IMAGE-SPECIFIC AI CONVERSATION ==================== */}
+      <section className="space-y-4 print:hidden">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="w-6 h-6 rounded-full bg-teal-500/20 text-teal-400 font-bold text-xs flex items-center justify-center">
+              E
+            </span>
+            <h2 className="text-base font-bold flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-teal-400" />
+              Ask AI About This Inspection
+            </h2>
+          </div>
+          <span className="text-xs text-slate-400">Grounded in this Image &amp; OSHA Standards</span>
+        </div>
+
+        <div
+          className={`rounded-2xl border p-5 shadow-xs space-y-4 ${
+            isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
+          }`}
+        >
+          {/* Header Explanation */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-700/40">
+            <p className="text-xs text-slate-400">
+              This conversational safety advisor is directly connected to <strong>{media.original_name}</strong>. It analyzes the detected workers, missing PPE, and cross-references your knowledge base and OSHA regulations.
+            </p>
+            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-teal-500/10 text-teal-400 border border-teal-500/20 shrink-0">
+              Live RAG Assistant
+            </span>
+          </div>
+
+          {/* Quick Suggested Questions */}
+          <div>
+            <span className="text-[11px] font-semibold text-slate-400 block mb-2">Suggested Inquiries:</span>
+            <div className="flex flex-wrap gap-2">
+              {[
+                'What safety problems were identified in this image?',
+                'Why is this worker marked as non-compliant?',
+                'What are the risks of missing safety gloves?',
+                'Which safety policy applies to this particular violation?',
+                'What corrective actions should be taken?',
+                'What should the supervisor do next?',
+              ].map((q) => (
+                <button
+                  key={q}
+                  onClick={() => handleSendChat(q)}
+                  disabled={isAskingChat}
+                  className={`text-left text-xs px-3 py-1.5 rounded-xl border transition-colors cursor-pointer ${
+                    isDark
+                      ? 'bg-slate-950/70 border-slate-800 hover:border-teal-500 text-slate-300 hover:text-white'
+                      : 'bg-slate-50 border-slate-200 hover:border-teal-500 text-slate-700 hover:text-slate-900'
+                  }`}
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Chat Messages Log */}
+          <div
+            className={`p-4 rounded-xl border max-h-96 overflow-y-auto space-y-4 ${
+              isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'
+            }`}
+          >
+            {chatMessages.map((msg) => (
+              <div
+                key={msg.id}
+                className={`flex gap-3 text-xs ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
+              >
+                {msg.role === 'assistant' && (
+                  <div className="w-7 h-7 rounded-lg bg-teal-500/15 text-teal-400 border border-teal-500/30 flex items-center justify-center shrink-0 mt-0.5">
+                    <Sparkles className="w-3.5 h-3.5" />
                   </div>
-                ))}
+                )}
+
+                <div
+                  className={`p-3.5 rounded-2xl max-w-2xl space-y-2 leading-relaxed ${
+                    msg.role === 'user'
+                      ? 'bg-teal-600 text-white rounded-tr-none'
+                      : isDark
+                      ? 'bg-slate-900 border border-slate-800 text-slate-200 rounded-tl-none'
+                      : 'bg-white border border-slate-200 text-slate-800 rounded-tl-none shadow-xs'
+                  }`}
+                >
+                  <div className="whitespace-pre-wrap">{msg.content}</div>
+
+                  {/* Regulatory Citations */}
+                  {msg.citations && msg.citations.length > 0 && (
+                    <div className="mt-3 pt-2.5 border-t border-slate-700/50 space-y-1.5">
+                      <span className="text-[10px] font-bold text-teal-400 uppercase tracking-wider block">
+                        Official Regulatory Citations:
+                      </span>
+                      <div className="space-y-1">
+                        {msg.citations.map((c, i) => (
+                          <div key={i} className="p-2 rounded-lg bg-slate-950/60 border border-slate-800 text-[11px] space-y-0.5">
+                            <div className="flex items-center justify-between text-teal-400 font-semibold">
+                              <span>{c.standardCode} ({c.section})</span>
+                              <span className="text-[10px] text-slate-400 font-mono">{c.relevanceScore}% Match</span>
+                            </div>
+                            <p className="text-slate-400 text-[10px] line-clamp-2">{c.snippet}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <span className="text-[9px] text-slate-400 block text-right mt-1">{msg.timestamp}</span>
+                </div>
+
+                {msg.role === 'user' && (
+                  <div className="w-7 h-7 rounded-lg bg-slate-800 text-slate-300 flex items-center justify-center shrink-0 mt-0.5">
+                    <Users className="w-3.5 h-3.5" />
+                  </div>
+                )}
+              </div>
+            ))}
+
+            {isAskingChat && (
+              <div className="flex gap-3 text-xs items-center text-teal-400">
+                <div className="w-7 h-7 rounded-lg bg-teal-500/15 border border-teal-500/30 flex items-center justify-center">
+                  <Sparkles className="w-3.5 h-3.5 animate-spin" />
+                </div>
+                <span>Analyzing image findings and cross-referencing OSHA knowledge base...</span>
               </div>
             )}
           </div>
+
+          {/* Chat Input */}
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              placeholder={`Ask a question about ${media.original_name} (e.g. why is this worker non-compliant?)...`}
+              value={chatInput}
+              onChange={(e) => setChatInput(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && handleSendChat()}
+              className={`flex-1 p-3 rounded-xl text-xs border focus:outline-none focus:border-teal-500 ${
+                isDark
+                  ? 'bg-slate-950 border-slate-800 text-white placeholder-slate-500'
+                  : 'bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-400'
+              }`}
+            />
+            <button
+              onClick={() => handleSendChat()}
+              disabled={!chatInput.trim() || isAskingChat}
+              className="px-5 py-3 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-semibold text-xs flex items-center gap-1.5 transition-colors shadow-sm disabled:opacity-50 cursor-pointer"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>Ask</span>
+            </button>
+          </div>
         </div>
-      </div>
+      </section>
+
+      {/* ==================== F. DOWNLOAD REPORT OPTION (BOTTOM) ==================== */}
+      <section className="space-y-4 pt-4 border-t border-slate-700/50 print:border-none">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="w-6 h-6 rounded-full bg-teal-500/20 text-teal-400 font-bold text-xs flex items-center justify-center">
+              F
+            </span>
+            <h2 className="text-base font-bold">Download Complete Safety Report</h2>
+          </div>
+          <span className="text-xs text-slate-400">Formal Audit Documentation</span>
+        </div>
+
+        <div
+          className={`p-6 rounded-2xl border transition-colors shadow-xs ${
+            isDark ? 'bg-gradient-to-r from-slate-900 via-slate-900 to-teal-950/30 border-slate-800' : 'bg-gradient-to-r from-white via-slate-50 to-teal-50 border-slate-200'
+          }`}
+        >
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+            <div className="space-y-1.5 max-w-xl">
+              <h3 className="text-base font-bold flex items-center gap-2">
+                <FileCheck className="w-5 h-5 text-teal-400" />
+                Audit-Ready Comprehensive Safety Report
+              </h3>
+              <p className={`text-xs ${isDark ? 'text-slate-300' : 'text-slate-600'} leading-relaxed`}>
+                The exported report includes the original analyzed surveillance image, executive summary, verified safety score ({analysis.safety_score}%), full PPE detection breakdown, detected violation records, visual charts, corrective actions, and official OSHA standard citations.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 shrink-0">
+              <button
+                onClick={handlePrintPDF}
+                className="flex items-center gap-2 px-5 py-3 bg-teal-600 hover:bg-teal-500 text-white rounded-xl text-xs font-bold shadow-md transition-all cursor-pointer"
+              >
+                <Printer className="w-4 h-4" />
+                <span>Download Report (PDF)</span>
+              </button>
+
+              <a
+                href={`/api/reports/${analysis.id}/export/docx`}
+                download
+                className={`flex items-center gap-2 px-4 py-3 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+                  isDark
+                    ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                    : 'bg-white hover:bg-slate-100 text-slate-800 border-slate-300 shadow-xs'
+                }`}
+              >
+                <FileText className="w-4 h-4 text-indigo-400" />
+                <span>Word (DOCX)</span>
+              </a>
+
+              <button
+                onClick={handleExportCSV}
+                className={`flex items-center gap-2 px-4 py-3 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+                  isDark
+                    ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                    : 'bg-white hover:bg-slate-100 text-slate-800 border-slate-300 shadow-xs'
+                }`}
+              >
+                <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
+                <span>Data (CSV)</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
     </div>
   );
 };

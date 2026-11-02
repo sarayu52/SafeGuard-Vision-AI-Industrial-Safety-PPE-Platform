@@ -16,6 +16,10 @@ import {
   Layers,
   FileText,
   Upload,
+  BookOpen,
+  Sparkles,
+  ChevronRight,
+  Download,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -40,6 +44,8 @@ interface DashboardProps {
   onNavigateToReport: (analysisId: string) => void;
   onNavigateToUpload: () => void;
   onNavigateToAlerts: () => void;
+  onNavigateToInspectionReport?: (analysisId: string) => void;
+  onNavigateToKnowledgeAssistant?: () => void;
 }
 
 export const Dashboard: React.FC<DashboardProps> = ({
@@ -47,6 +53,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onNavigateToReport,
   onNavigateToUpload,
   onNavigateToAlerts,
+  onNavigateToInspectionReport,
+  onNavigateToKnowledgeAssistant,
 }) => {
   const [selectedIndustry, setSelectedIndustry] = useState('All');
   const [selectedDateRange, setSelectedDateRange] = useState('7d');
@@ -153,7 +161,27 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </div>
 
         {/* Quick Actions */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {onNavigateToKnowledgeAssistant && (
+            <button
+              onClick={onNavigateToKnowledgeAssistant}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-xs font-medium border border-slate-200 transition-colors cursor-pointer"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-indigo-600" />
+              <span>AI Knowledge Assistant</span>
+            </button>
+          )}
+
+          {onNavigateToInspectionReport && (
+            <button
+              onClick={() => onNavigateToInspectionReport('latest')}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-xs font-medium border border-slate-200 transition-colors cursor-pointer"
+            >
+              <FileText className="w-3.5 h-3.5 text-teal-600" />
+              <span>Inspection Reports (8-Section)</span>
+            </button>
+          )}
+
           <button
             onClick={onNavigateToUpload}
             className="flex items-center gap-1.5 px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-medium shadow-xs transition-colors cursor-pointer"
@@ -161,6 +189,101 @@ export const Dashboard: React.FC<DashboardProps> = ({
             <Upload className="w-3.5 h-3.5" />
             <span>Upload New Media</span>
           </button>
+        </div>
+      </div>
+
+      {/* Integrated AI Safety Workflow Pipeline Banner */}
+      <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 border border-slate-800 rounded-2xl p-5 text-white shadow-sm space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-700/80 pb-3">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-teal-400" />
+            <h3 className="text-xs font-bold uppercase tracking-wider text-teal-300">
+              SafeGuard Vision · Integrated AI Workflow
+            </h3>
+          </div>
+          <span className="text-[11px] text-slate-400">
+            Real-Time Computer Vision + RAG Regulatory Document Intelligence
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-5 gap-3 text-xs">
+          {/* Stage 1 */}
+          <div
+            onClick={onNavigateToUpload}
+            className="p-3 rounded-xl bg-slate-800/90 hover:bg-slate-700/80 border border-slate-700/60 cursor-pointer transition-all group flex flex-col justify-between"
+          >
+            <div>
+              <span className="text-[10px] font-bold uppercase text-teal-400 block mb-0.5">Step 1</span>
+              <span className="font-semibold text-white group-hover:text-teal-300 transition-colors block">
+                Upload Media
+              </span>
+              <p className="text-[11px] text-slate-400 mt-1">Surveillance images &amp; CCTV video footage</p>
+            </div>
+            <div className="mt-2 flex items-center text-[10px] text-teal-400 font-medium">
+              <span>Start Upload</span> &rarr;
+            </div>
+          </div>
+
+          {/* Stage 2 */}
+          <div className="p-3 rounded-xl bg-slate-800/60 border border-slate-700/60 flex flex-col justify-between">
+            <div>
+              <span className="text-[10px] font-bold uppercase text-slate-400 block mb-0.5">Step 2</span>
+              <span className="font-semibold text-white block">YOLOv8 Detection</span>
+              <p className="text-[11px] text-slate-400 mt-1">Workers, helmets, vests, gloves &amp; boots</p>
+            </div>
+            <span className="mt-2 text-[10px] text-slate-400 font-mono">Inference &lt;500ms</span>
+          </div>
+
+          {/* Stage 3 */}
+          <div
+            onClick={onNavigateToKnowledgeAssistant}
+            className="p-3 rounded-xl bg-slate-800/90 hover:bg-slate-700/80 border border-slate-700/60 cursor-pointer transition-all group flex flex-col justify-between"
+          >
+            <div>
+              <span className="text-[10px] font-bold uppercase text-indigo-400 block mb-0.5">Step 3</span>
+              <span className="font-semibold text-white group-hover:text-indigo-300 transition-colors block">
+                Doc Intelligence + RAG
+              </span>
+              <p className="text-[11px] text-slate-400 mt-1">Compare actual violations with safety documents</p>
+            </div>
+            <div className="mt-2 flex items-center text-[10px] text-indigo-400 font-medium">
+              <span>Explore KB</span> &rarr;
+            </div>
+          </div>
+
+          {/* Stage 4 */}
+          <div
+            onClick={() => onNavigateToInspectionReport?.('latest')}
+            className="p-3 rounded-xl bg-slate-800/90 hover:bg-slate-700/80 border border-slate-700/60 cursor-pointer transition-all group flex flex-col justify-between"
+          >
+            <div>
+              <span className="text-[10px] font-bold uppercase text-teal-400 block mb-0.5">Step 4</span>
+              <span className="font-semibold text-white group-hover:text-teal-300 transition-colors block">
+                Complete AI Report
+              </span>
+              <p className="text-[11px] text-slate-400 mt-1">Violations + Evidence + PDF/DOCX export</p>
+            </div>
+            <div className="mt-2 flex items-center text-[10px] text-teal-400 font-medium">
+              <span>View 8-Section Docs</span> &rarr;
+            </div>
+          </div>
+
+          {/* Stage 5 */}
+          <div
+            onClick={onNavigateToKnowledgeAssistant}
+            className="p-3 rounded-xl bg-slate-800/90 hover:bg-slate-700/80 border border-slate-700/60 cursor-pointer transition-all group flex flex-col justify-between"
+          >
+            <div>
+              <span className="text-[10px] font-bold uppercase text-indigo-400 block mb-0.5">Step 5</span>
+              <span className="font-semibold text-white group-hover:text-indigo-300 transition-colors block">
+                Knowledge Assistant
+              </span>
+              <p className="text-[11px] text-slate-400 mt-1">Ask questions with exact OSHA citations</p>
+            </div>
+            <div className="mt-2 flex items-center text-[10px] text-indigo-400 font-medium">
+              <span>Ask Assistant</span> &rarr;
+            </div>
+          </div>
         </div>
       </div>
 

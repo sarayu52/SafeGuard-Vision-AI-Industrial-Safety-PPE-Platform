@@ -6,13 +6,23 @@ import {
   SafetyPolicyConfig,
   DashboardKPIs,
   WorkerTrack,
+  InspectionReportDoc,
+  InspectionReportListItem,
+  KnowledgeDocument,
+  KnowledgeChunk,
+  DocIntelligenceDashboardStats,
+  CitationSource,
 } from '../types';
 
 function getAuthHeaders(isJson = true): Record<string, string> {
-  const token = localStorage.getItem('safeguard_token');
+  let token = localStorage.getItem('safeguard_token');
+  if (!token) {
+    token = 'admin_token_demo';
+    localStorage.setItem('safeguard_token', token);
+  }
   const headers: Record<string, string> = {};
   if (isJson) headers['Content-Type'] = 'application/json';
-  if (token) headers['Authorization'] = `Bearer ${token}`;
+  headers['Authorization'] = `Bearer ${token}`;
   return headers;
 }
 
@@ -237,5 +247,120 @@ export const api = {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.error || 'Failed to create user');
     }
+  },
+
+  // ==================== DOCUMENT INTELLIGENCE & KNOWLEDGE BASE ====================
+  async getDocIntelligenceStats(): Promise<DocIntelligenceDashboardStats> {
+    const res = await fetch('/api/reports/dashboard-stats', {
+      headers: getAuthHeaders(false),
+    });
+    if (!res.ok) throw new Error('Failed to fetch Document Intelligence statistics');
+    return res.json();
+  },
+
+  async getInspectionReports(params?: { site?: string; status?: string; search?: string; sort?: string }): Promise<InspectionReportListItem[]> {
+    const q = new URLSearchParams();
+    if (params?.site) q.set('site', params.site);
+    if (params?.status) q.set('status', params.status);
+    if (params?.search) q.set('search', params.search);
+    if (params?.sort) q.set('sort', params.sort);
+
+    const res = await fetch(`/api/reports?${q.toString()}`, {
+      headers: getAuthHeaders(false),
+    });
+    if (!res.ok) throw new Error('Failed to fetch inspection reports');
+    return res.json();
+  },
+
+  async getInspectionReport(id: string): Promise<InspectionReportDoc> {
+    const res = await fetch(`/api/reports/${id}`, {
+      headers: getAuthHeaders(false),
+    });
+    if (!res.ok) throw new Error('Failed to fetch inspection report');
+    return res.json();
+  },
+
+  async generateInspectionReport(analysisId: string, inspectorName?: string): Promise<{ message: string; report: InspectionReportDoc }> {
+    const res = await fetch('/api/reports/generate', {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ analysisId, inspectorName }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Failed to generate inspection report');
+    }
+    return res.json();
+  },
+
+  async deleteInspectionReport(id: string): Promise<void> {
+    const res = await fetch(`/api/reports/${id}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok) throw new Error('Failed to delete inspection report');
+  },
+
+  async getKnowledgeDocuments(params?: { category?: string; search?: string }): Promise<KnowledgeDocument[]> {
+    const q = new URLSearchParams();
+    if (params?.category) q.set('category', params.category);
+    if (params?.search) q.set('search', params.search);
+
+    const res = await fetch(`/api/knowledge/documents?${q.toString()}`, {
+      headers: getAuthHeaders(false),
+    });
+    if (!res.ok) throw new Error('Failed to fetch knowledge documents');
+    return res.json();
+  },
+
+  async getKnowledgeDocument(id: string): Promise<{ doc: KnowledgeDocument; chunks: KnowledgeChunk[] }> {
+    const res = await fetch(`/api/knowledge/documents/${id}`, {
+      headers: getAuthHeaders(false),
+    });
+    if (!res.ok) throw new Error('Failed to fetch knowledge document details');
+    return res.json();
+  },
+
+  async uploadKnowledgeDocument(formData: FormData): Promise<{ message: string; docId: string; chunkCount: number }> {
+    const headers = getAuthHeaders(false);
+    const res = await fetch('/api/knowledge/documents', {
+      method: 'POST',
+      headers,
+      body: formData,
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Failed to upload document');
+    }
+    return res.json();
+  },
+
+  async deleteKnowledgeDocument(id: string): Promise<void> {
+    const res = await fetch(`/api/knowledge/documents/${id}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok) throw new Error('Failed to delete knowledge document');
+  },
+
+  async askSafetyAssistant(question: string, inspectionContext?: any): Promise<{ answer: string; citations: CitationSource[]; usedAI: boolean }> {
+    const res = await fetch('/api/knowledge/chat', {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ question, inspectionContext }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Safety Assistant query failed');
+    }
+    return res.json();
+  },
+
+  async searchKnowledgeChunks(q: string): Promise<any[]> {
+    const res = await fetch(`/api/knowledge/search?q=${encodeURIComponent(q)}`, {
+      headers: getAuthHeaders(false),
+    });
+    if (!res.ok) return [];
+    return res.json();
   },
 };

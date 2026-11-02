@@ -1,0 +1,85 @@
+
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720">
+      <defs>
+        <linearGradient id="hudGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#0f172a" stop-opacity="0.92" />
+          <stop offset="100%" stop-color="#1e293b" stop-opacity="0.92" />
+        </linearGradient>
+      </defs>
+      
+      <!-- Real Original Image Background Layer: Embedded Base64 Data URI ensures it is NEVER blacked out! -->
+      <image href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMjgwIiBoZWlnaHQ9IjcyMCIgdmlld0JveD0iMCAwIDEyODAgNzIwIj4KICAgIDxkZWZzPgogICAgICA8bGluZWFyR3JhZGllbnQgaWQ9ImNTa3kiIHgxPSIwIiB5MT0iMCIgeDI9IjAiIHkyPSIxIj4KICAgICAgICA8c3RvcCBvZmZzZXQ9IjAlIiBzdG9wLWNvbG9yPSIjMzhiZGY4Ii8+CiAgICAgICAgPHN0b3Agb2Zmc2V0PSI2MCUiIHN0b3AtY29sb3I9IiNiYWU2ZmQiLz4KICAgICAgICA8c3RvcCBvZmZzZXQ9IjEwMCUiIHN0b3AtY29sb3I9IiNlMGYyZmUiLz4KICAgICAgPC9saW5lYXJHcmFkaWVudD4KICAgICAgPGxpbmVhckdyYWRpZW50IGlkPSJjRGVjayIgeDE9IjAiIHkxPSIwIiB4Mj0iMCIgeTI9IjEiPgogICAgICAgIDxzdG9wIG9mZnNldD0iMCUiIHN0b3AtY29sb3I9IiM2NDc0OGIiLz4KICAgICAgICA8c3RvcCBvZmZzZXQ9IjEwMCUiIHN0b3AtY29sb3I9IiMzMzQxNTUiLz4KICAgICAgPC9saW5lYXJHcmFkaWVudD4KICAgIDwvZGVmcz4KICAgIAogICAgPCEtLSBCYWNrZ3JvdW5kOiBCbHVlIERheWxpZ2h0IENvbnN0cnVjdGlvbiBTaXRlIC0tPgogICAgPHJlY3Qgd2lkdGg9IjEyODAiIGhlaWdodD0iNDIwIiBmaWxsPSJ1cmwoI2NTa3kpIiAvPgogICAgCiAgICA8IS0tIENvbmNyZXRlIEZvdW5kYXRpb24gJiBTdGVlbCBSZWJhciBEZWNrIC0tPgogICAgPHJlY3QgeT0iNDIwIiB3aWR0aD0iMTI4MCIgaGVpZ2h0PSIzMDAiIGZpbGw9InVybCgjY0RlY2spIiAvPgogICAgPGxpbmUgeDE9IjAiIHkxPSI0MjAiIHgyPSIxMjgwIiB5Mj0iNDIwIiBzdHJva2U9IiNmNTllMGIiIHN0cm9rZS13aWR0aD0iOCIgc3Ryb2tlLWRhc2hhcnJheT0iMzAsMjAiIC8+CiAgICAKICAgIDwhLS0gVG93ZXIgQ3JhbmUgU3RydWN0dXJlIGluIEJhY2tncm91bmQgLS0+CiAgICA8ZyBvcGFjaXR5PSIwLjQ1IiBzdHJva2U9IiMwMjg0YzciIHN0cm9rZS13aWR0aD0iMyIgZmlsbD0ibm9uZSI+CiAgICAgIDxyZWN0IHg9IjEyMCIgeT0iNDAiIHdpZHRoPSI1MCIgaGVpZ2h0PSI0MDAiIC8+CiAgICAgIDxsaW5lIHgxPSIxMjAiIHkxPSI0MCIgeDI9IjE3MCIgeTI9IjkwIiAvPjxsaW5lIHgxPSIxMjAiIHkxPSI5MCIgeDI9IjE3MCIgeTI9IjE0MCIgLz4KICAgICAgPGxpbmUgeDE9IjEyMCIgeTE9IjE0MCIgeDI9IjE3MCIgeTI9IjE5MCIgLz48bGluZSB4MT0iMTIwIiB5MT0iMTkwIiB4Mj0iMTcwIiB5Mj0iMjQwIiAvPgogICAgICA8bGluZSB4MT0iMTIwIiB5MT0iNDAiIHgyPSI3MDAiIHkyPSI0MCIgc3Ryb2tlLXdpZHRoPSI1IiAvPgogICAgICA8bGluZSB4MT0iNDUwIiB5MT0iNDAiIHgyPSI0NTAiIHkyPSIyODAiIHN0cm9rZT0iI2Y1OWUwYiIgc3Ryb2tlLXdpZHRoPSIyIiAvPgogICAgICA8cmVjdCB4PSI0MzAiIHk9IjI4MCIgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjZjU5ZTBiIiAvPgogICAgPC9nPgoKICAgIDwhLS0gU3RydWN0dXJhbCBTdGVlbCBCZWFtcyAmIFNjYWZmb2xkaW5nIC0tPgogICAgPGcgc3Ryb2tlPSIjNDc1NTY5IiBzdHJva2Utd2lkdGg9IjgiIG9wYWNpdHk9IjAuNiI+CiAgICAgIDxsaW5lIHgxPSI0MCIgeTE9IjE1MCIgeDI9IjEyNDAiIHkyPSIxNTAiIC8+CiAgICAgIDxsaW5lIHgxPSI4MCIgeTE9IjE1MCIgeDI9IjgwIiB5Mj0iNDIwIiAvPgogICAgICA8bGluZSB4MT0iNDYwIiB5MT0iMTUwIiB4Mj0iNDYwIiB5Mj0iNDIwIiAvPgogICAgICA8bGluZSB4MT0iODQwIiB5MT0iMTUwIiB4Mj0iODQwIiB5Mj0iNDIwIiAvPgogICAgICA8bGluZSB4MT0iMTIwMCIgeTE9IjE1MCIgeDI9IjEyMDAiIHkyPSI0MjAiIC8+CiAgICA8L2c+CgogICAgPCEtLSBXb3JrZXIgMSBTaWxob3VldHRlIChNaXNzaW5nIEhlbG1ldCwgV2VhcmluZyBIaWdoLVZpcyBWZXN0KSAtLT4KICAgIDxnIGlkPSJ3b3JrZXItZmlndXJlLTEiPgogICAgICA8IS0tIEhlYWQgKERhcmsgSGFpciwgTm8gSGVsbWV0KSAtLT4KICAgICAgPGNpcmNsZSBjeD0iMzEwIiBjeT0iMjc1IiByPSIzMiIgZmlsbD0iIzNiMmIyMyIgLz4KICAgICAgPCEtLSBUb3JzbyB3aXRoIE5lb24gR3JlZW4vWWVsbG93IFZlc3QgLS0+CiAgICAgIDxwYXRoIGQ9Ik0yNjAsMzMwIEwzNjAsMzMwIEwzNTAsNTEwIEwyNzAsNTEwIFoiIGZpbGw9IiM4NGNjMTYiIHN0cm9rZT0iIzRkN2MwZiIgc3Ryb2tlLXdpZHRoPSIyIiAvPgogICAgICA8IS0tIFJlZmxlY3RpdmUgU2lsdmVyIFN0cmlwZXMgb24gVmVzdCAtLT4KICAgICAgPHJlY3QgeD0iMjcwIiB5PSIzODAiIHdpZHRoPSI4MCIgaGVpZ2h0PSIxNCIgZmlsbD0iI2YxZjVmOSIgLz4KICAgICAgPHJlY3QgeD0iMjcwIiB5PSI0NDAiIHdpZHRoPSI4MCIgaGVpZ2h0PSIxNCIgZmlsbD0iI2YxZjVmOSIgLz4KICAgICAgPCEtLSBMZWdzIHdpdGggSmVhbnMgLS0+CiAgICAgIDxyZWN0IHg9IjI3NSIgeT0iNTEwIiB3aWR0aD0iMzAiIGhlaWdodD0iMTMwIiBmaWxsPSIjMWUzYThhIiAvPgogICAgICA8cmVjdCB4PSIzMTUiIHk9IjUxMCIgd2lkdGg9IjMwIiBoZWlnaHQ9IjEzMCIgZmlsbD0iIzFlM2E4YSIgLz4KICAgICAgPCEtLSBTdGVlbCBCb290cyAtLT4KICAgICAgPHJlY3QgeD0iMjY1IiB5PSI2MzAiIHdpZHRoPSI0NSIgaGVpZ2h0PSIyNSIgZmlsbD0iIzc4MzUwZiIgcng9IjQiIC8+CiAgICAgIDxyZWN0IHg9IjMxNSIgeT0iNjMwIiB3aWR0aD0iNDUiIGhlaWdodD0iMjUiIGZpbGw9IiM3ODM1MGYiIHJ4PSI0IiAvPgogICAgPC9nPgoKICAgIDwhLS0gV29ya2VyIDIgU2lsaG91ZXR0ZSAoV2VhcmluZyBIYXJkaGF0LCBNaXNzaW5nIFNhZmV0eSBWZXN0KSAtLT4KICAgIDxnIGlkPSJ3b3JrZXItZmlndXJlLTIiPgogICAgICA8IS0tIFllbGxvdyBIYXJkaGF0IC0tPgogICAgICA8cGF0aCBkPSJNNTkwLDI0MCBDNTkwLDIxNSA2NzAsMjE1IDY3MCwyNDAgWiIgZmlsbD0iI2VhYjMwOCIgc3Ryb2tlPSIjY2E4YTA0IiBzdHJva2Utd2lkdGg9IjMiIC8+CiAgICAgIDxyZWN0IHg9IjU4NSIgeT0iMjM4IiB3aWR0aD0iOTAiIGhlaWdodD0iMTAiIGZpbGw9IiNjYThhMDQiIHJ4PSIzIiAvPgogICAgICA8Y2lyY2xlIGN4PSI2MzAiIGN5PSIyNjUiIHI9IjI0IiBmaWxsPSIjZjVkMGI1IiAvPgogICAgICA8IS0tIFBsYWluIE5hdnkgQmx1ZSBTaGlydCAoTk8gVkVTVCAtIFZJT0xBVElPTikgLS0+CiAgICAgIDxwYXRoIGQ9Ik01ODAsMzAwIEw2ODAsMzAwIEw2NzAsNDkwIEw1OTAsNDkwIFoiIGZpbGw9IiMxZTI5M2IiIC8+CiAgICAgIDwhLS0gV29yayBQYW50cyAtLT4KICAgICAgPHJlY3QgeD0iNTk1IiB5PSI0OTAiIHdpZHRoPSIzMiIgaGVpZ2h0PSIxNDUiIGZpbGw9IiMzMzQxNTUiIC8+CiAgICAgIDxyZWN0IHg9IjYzNSIgeT0iNDkwIiB3aWR0aD0iMzIiIGhlaWdodD0iMTQ1IiBmaWxsPSIjMzM0MTU1IiAvPgogICAgICA8IS0tIFNhZmV0eSBCb290cyAtLT4KICAgICAgPHJlY3QgeD0iNTg1IiB5PSI2MjUiIHdpZHRoPSI0NSIgaGVpZ2h0PSIyNSIgZmlsbD0iIzQ1MWEwMyIgcng9IjQiIC8+CiAgICAgIDxyZWN0IHg9IjYzNSIgeT0iNjI1IiB3aWR0aD0iNDUiIGhlaWdodD0iMjUiIGZpbGw9IiM0NTFhMDMiIHJ4PSI0IiAvPgogICAgPC9nPgoKICAgIDwhLS0gV29ya2VyIDMgU2lsaG91ZXR0ZSAoRnVsbHkgQ29tcGxpYW50OiBXaGl0ZSBIYXJkaGF0ICsgT3JhbmdlIFNhZmV0eSBWZXN0KSAtLT4KICAgIDxnIGlkPSJ3b3JrZXItZmlndXJlLTMiPgogICAgICA8IS0tIFdoaXRlIEhhcmRoYXQgLS0+CiAgICAgIDxwYXRoIGQ9Ik05MzAsMjUwIEM5MzAsMjI1IDEwMTAsMjI1IDEwMTAsMjUwIFoiIGZpbGw9IiNmZmZmZmYiIHN0cm9rZT0iIzk0YTNiOCIgc3Ryb2tlLXdpZHRoPSIzIiAvPgogICAgICA8cmVjdCB4PSI5MjUiIHk9IjI0OCIgd2lkdGg9IjkwIiBoZWlnaHQ9IjEwIiBmaWxsPSIjZTJlOGYwIiByeD0iMyIgLz4KICAgICAgPGNpcmNsZSBjeD0iOTcwIiBjeT0iMjc1IiByPSIyNCIgZmlsbD0iI2Q5NzcwNiIgLz4KICAgICAgPCEtLSBGbHVvcmVzY2VudCBPcmFuZ2UgVmVzdCAtLT4KICAgICAgPHBhdGggZD0iTTkyMCwzMTAgTDEwMjAsMzEwIEwxMDEwLDUwMCBMOTMwLDUwMCBaIiBmaWxsPSIjZjk3MzE2IiBzdHJva2U9IiNlYTU4MGMiIHN0cm9rZS13aWR0aD0iMiIgLz4KICAgICAgPCEtLSBTaWx2ZXIgUmVmbGVjdGl2ZSBUYXBlIC0tPgogICAgICA8bGluZSB4MT0iOTM1IiB5MT0iMzEwIiB4Mj0iOTYwIiB5Mj0iNTAwIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS13aWR0aD0iMTIiIC8+CiAgICAgIDxsaW5lIHgxPSIxMDA1IiB5MT0iMzEwIiB4Mj0iOTgwIiB5Mj0iNTAwIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS13aWR0aD0iMTIiIC8+CiAgICAgIDwhLS0gV29yayBDYXJnbyBQYW50cyAtLT4KICAgICAgPHJlY3QgeD0iOTM1IiB5PSI1MDAiIHdpZHRoPSIzMCIgaGVpZ2h0PSIxMzUiIGZpbGw9IiMzNzQxNTEiIC8+CiAgICAgIDxyZWN0IHg9Ijk3NSIgeT0iNTAwIiB3aWR0aD0iMzAiIGhlaWdodD0iMTM1IiBmaWxsPSIjMzc0MTUxIiAvPgogICAgICA8IS0tIFN0ZWVsIEJvb3RzIC0tPgogICAgICA8cmVjdCB4PSI5MjUiIHk9IjYyNSIgd2lkdGg9IjQ1IiBoZWlnaHQ9IjI1IiBmaWxsPSIjMjkyNTI0IiByeD0iNCIgLz4KICAgICAgPHJlY3QgeD0iOTc1IiB5PSI2MjUiIHdpZHRoPSI0NSIgaGVpZ2h0PSIyNSIgZmlsbD0iIzI5MjUyNCIgcng9IjQiIC8+CiAgICA8L2c+CgogICAgPCEtLSBXYXRlcm1hcmsgLyBTaXRlIE92ZXJsYXkgQmFubmVyIC0tPgogICAgPHJlY3QgeD0iMjAiIHk9IjIwIiB3aWR0aD0iNDQwIiBoZWlnaHQ9IjM2IiBmaWxsPSJyZ2JhKDE1LCAyMywgNDIsIDAuODUpIiByeD0iNiIgLz4KICAgIDxjaXJjbGUgY3g9IjM4IiBjeT0iMzgiIHI9IjUiIGZpbGw9IiMxMGI5ODEiIC8+CiAgICA8dGV4dCB4PSI1MiIgeT0iNDIiIGZpbGw9IiNmZmZmZmYiIGZvbnQtZmFtaWx5PSJzeXN0ZW0tdWksIHNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iMTIiIGZvbnQtd2VpZ2h0PSJib2xkIj4KICAgICAgQVBFWCBDT05TVFJVQ1RJT04gU0VDVE9SIDRCIMK3IEhJR0gtUkVTIENBTUVSQSBGRUVECiAgICA8L3RleHQ+CgogICAgCiAgPC9zdmc+" width="1280" height="720" preserveAspectRatio="xMidYMid slice" />
+
+      <!-- Top HUD Watermark -->
+      <rect x="16" y="16" width="430" height="42" fill="url(#hudGrad)" rx="6" stroke="#334155" stroke-width="1" />
+      <circle cx="34" cy="37" r="6" fill="#10b981" />
+      <text x="50" y="34" fill="#f8fafc" font-family="system-ui, sans-serif" font-size="12" font-weight="600">
+        SAFEGUARD AI · YOLOv8 PPE ANALYZER
+      </text>
+      <text x="50" y="48" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="10">
+        Site: Sector 4 Heavy Assembly Line · Real-time Spatial Hand, Torso &amp; Head Association
+      </text>
+
+      
+      <!-- Worker Container Track 01 -->
+      <g id="worker-0" class="worker-bbox">
+        <!-- Main Person Bounding Box -->
+        <rect x="53" y="151" width="212" height="417"
+              fill="rgba(15, 23, 42, 0.08)" stroke="#ef4444" stroke-width="3" rx="4" />
+        
+        <!-- Header Pill with Track ID & Violation Status -->
+        <rect x="53" y="123" width="220" height="26"
+              fill="rgba(239, 68, 68, 0.95)" rx="4" filter="drop-shadow(0 2px 4px rgba(0,0,0,0.3))" />
+        <text x="61" y="140" fill="#ffffff" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="700">
+          Worker #1 [Track 01] · Violation detected
+        </text>
+
+        <!-- Head / Helmet Region -->
+        <rect x="91.16" y="149" width="135.68" height="83.4"
+              fill="none" stroke="#10b981" stroke-width="2" stroke-dasharray="4,2" rx="2" />
+        <text x="95.16" y="163" fill="#10b981" font-family="system-ui, sans-serif" font-size="10" font-weight="bold">
+          Helmet: OK
+        </text>
+
+        <!-- Eyes / Goggles Region -->
+        
+        <rect x="103.88" y="184.36" width="110.24000000000001" height="41.7"
+              fill="none" stroke="#10b981" stroke-width="1.5" stroke-dasharray="3,2" rx="2" />
+        <text x="105.88" y="194.36" fill="#10b981" font-family="system-ui, sans-serif" font-size="9" font-weight="bold">
+          Eyes: OK
+        </text>
+        
+
+        <!-- Torso / Vest Region -->
+        <rect x="74.2" y="234.4" width="169.60000000000002" height="166.8"
+              fill="none" stroke="#10b981" stroke-width="2" stroke-dasharray="4,2" rx="2" />
+        <text x="78.2" y="250.4" fill="#10b981" font-family="system-ui, sans-serif" font-size="10" font-weight="bold">
+          Vest: OK
+        </text>
+
+        <!-- Left & Right Hands / Safety Gloves Regions -->
+        <rect x="36.04" y="334.48" width="55.120000000000005" height="75.06"
+              fill="rgba(239, 68, 68, 0.15)"
+              stroke="#ef4444" stroke-width="2" stroke-dasharray="3,2" rx="3" />
+        <rect x="226.84" y="334.48" width="55.120000000000005" height="75.06"
+              fill="rgba(239, 68, 68, 0.15)"
+              stroke="#ef4444" stroke-width="2" stroke-dasharray="3,2" rx="3" />
+        
+        <!-- Gloves Status Label on Wrist/Hand Zone -->
+        <rect x="26.04" y="411.54" width="169.60000000000002" height="18"
+              fill="#ef4444" rx="3" />
+        <text x="30.04" y="424.54"
+              fill="#ffffff" font-family="system-ui, sans-serif" font-size="9" font-weight="bold">
+          GLOVES: MISSING / BARE HANDS
+        </text>
+
+        <!-- Feet / Shoes Region -->
+        <rect x="65.72" y="492.94" width="186.56" height="75.06"
+              fill="none" stroke="#10b981" stroke-width="1.5" stroke-dasharray="3,2" rx="2" />
+        <text x="69.72" y="506.94" fill="#10b981" font-family="system-ui, sans-serif" font-size="9" font-weight="bold">
+          Boots: OK
+        </text>
+      </g>
+    
+    </svg>
+  

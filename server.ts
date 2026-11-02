@@ -18,15 +18,41 @@ import {
   getAutoAssemblySceneSvg,
   getWarehouseSceneSvg,
 } from './server/sampleImages.ts';
+import {
+  extractTextFromFile,
+  chunkDocumentText,
+  searchKnowledgeChunks,
+  querySafetyAssistant,
+} from './server/knowledgeService.ts';
+import {
+  generateInspectionReport,
+  generateDocxReportBuffer,
+  generateCsvReportString,
+} from './server/reportGeneratorService.ts';
 
 // Initialize SQLite database
 initDatabase();
 
-// Ensure upload & processed directories exist
+// Ensure upload & processed & documents directories exist
 const uploadsDir = path.resolve(process.cwd(), 'uploads');
 const processedDir = path.resolve(process.cwd(), 'processed');
+const docsDir = path.resolve(process.cwd(), 'uploads', 'documents');
 if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
 if (!fs.existsSync(processedDir)) fs.mkdirSync(processedDir, { recursive: true });
+if (!fs.existsSync(docsDir)) fs.mkdirSync(docsDir, { recursive: true });
+
+// Auto-seed initial inspection reports if none exist
+try {
+  const repCount = db.prepare(`SELECT count(*) as count FROM inspection_reports`).get() as { count: number };
+  if (repCount.count === 0) {
+    const analyses = db.prepare(`SELECT id FROM analyses`).all() as any[];
+    for (const a of analyses) {
+      try {
+        generateInspectionReport(a.id, 'Marcus Vance, Lead Safety Auditor');
+      } catch (e) {}
+    }
+  }
+} catch (e) {}
 
 // Seed sample assets with genuine matching .svg extensions
 function ensureSampleAssets() {
@@ -90,6 +116,30 @@ const upload = multer({
       cb(null, true);
     } else {
       cb(new Error('Invalid file type. Allowed: JPG, PNG, WEBP, BMP, SVG, MP4, AVI, MOV, MKV, WEBM'));
+    }
+  },
+});
+
+// Multer storage for Knowledge Base safety documents (PDF, DOCX, TXT, MD)
+const docStorage = multer.diskStorage({
+  destination: (_req, _file, cb) => {
+    cb(null, docsDir);
+  },
+  filename: (_req, file, cb) => {
+    const cleanName = file.originalname.replace(/[^a-zA-Z0-9.-]/g, '_');
+    cb(null, `${Date.now()}-${cleanName}`);
+  },
+});
+
+const uploadDoc = multer({
+  storage: docStorage,
+  limits: { fileSize: 50 * 1024 * 1024 }, // 50MB
+  fileFilter: (_req, file, cb) => {
+    const allowed = /\.(pdf|docx|txt|md)$/i;
+    if (allowed.test(path.extname(file.originalname))) {
+      cb(null, true);
+    } else {
+      cb(new Error('Invalid document type. Allowed: PDF, DOCX, TXT, MD'));
     }
   },
 });
@@ -441,6 +491,14 @@ app.post('/api/media/upload', requireAuth, upload.single('mediaFile'), async (re
         requiredPPE: ppeList,
         confidenceThreshold: parseFloat(confidenceThreshold),
       });
+
+      if (analysisResult && analysisResult.analysisId) {
+        try {
+          generateInspectionReport(analysisResult.analysisId, 'Marcus Vance, Lead Safety Auditor');
+        } catch (repErr) {
+          console.warn('Auto report generation error:', repErr);
+        }
+      }
     }
 
     res.status(201).json({
@@ -568,6 +626,14 @@ app.post('/api/analyses/:id/start', requireAuth, async (req, res) => {
       requiredPPE: requiredPPE || ['helmet', 'vest', 'gloves', 'safety_shoes', 'goggles'],
       samplingRate: samplingRate ? parseFloat(samplingRate) : 1.0,
     });
+
+    if (result && result.analysisId) {
+      try {
+        generateInspectionReport(result.analysisId, 'Marcus Vance, Lead Safety Auditor');
+      } catch (repErr) {
+        console.warn('Auto report generation error:', repErr);
+      }
+    }
 
     res.json({ message: 'Analysis completed successfully', result });
   } catch (err: any) {
@@ -802,6 +868,420 @@ app.post('/api/users', requireAuth, requireRole(['admin']), (req, res) => {
     `).run(id, email, name, role || 'safety_manager', hashPassword(password), new Date().toISOString());
 
     res.status(201).json({ message: 'User created successfully', id });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ==================== DOCUMENT INTELLIGENCE & KNOWLEDGE BASE ROUTES ====================
+
+// Dashboard Stats for Document Intelligence Module
+app.get('/api/reports/dashboard-stats', (req, res) => {
+  try {
+    const reportCount = (db.prepare(`SELECT count(*) as count FROM inspection_reports`).get() as any)?.count || 0;
+    const docCount = (db.prepare(`SELECT count(*) as count FROM knowledge_documents`).get() as any)?.count || 0;
+    const chunkCount = (db.prepare(`SELECT count(*) as count FROM knowledge_chunks`).get() as any)?.count || 0;
+
+    const violationAgg = db.prepare(`
+      SELECT
+        COALESCE(SUM(total_violations), 0) as totalViolations,
+        COALESCE(AVG(compliance_percentage), 100) as avgCompliance,
+        COALESCE(AVG(overall_score), 100) as avgScore
+      FROM inspection_reports
+    `).get() as any;
+
+    const frequentViolations = db.prepare(`
+      SELECT ppe_item, count(*) as count, severity
+      FROM alerts
+      GROUP BY ppe_item
+      ORDER BY count DESC
+      LIMIT 5
+    `).all() as any[];
+
+    const unresolvedIssues = db.prepare(`
+      SELECT count(*) as count FROM alerts WHERE status = 'Active'
+    `).get() as any;
+
+    const recentReports = db.prepare(`
+      SELECT id, report_number, site_name, title, overall_score, compliance_percentage,
+             total_workers, total_violations, status, created_at
+      FROM inspection_reports
+      ORDER BY created_at DESC
+      LIMIT 6
+    `).all() as any[];
+
+    const recentDocuments = db.prepare(`
+      SELECT id, title, original_name, file_type, file_size, category, chunk_count, summary, created_at
+      FROM knowledge_documents
+      ORDER BY created_at DESC
+      LIMIT 6
+    `).all() as any[];
+
+    res.json({
+      totalReports: reportCount,
+      totalKnowledgeDocs: docCount,
+      totalChunks: chunkCount,
+      totalViolations: violationAgg.totalViolations,
+      avgCompliance: Math.round(violationAgg.avgCompliance),
+      avgScore: Math.round(violationAgg.avgScore),
+      frequentViolations,
+      unresolvedCount: unresolvedIssues.count || 0,
+      recentReports,
+      recentDocuments,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Get List of Inspection Reports with Filters
+app.get('/api/reports', (req, res) => {
+  try {
+    const { site, status, search, sort = 'newest' } = req.query;
+    let query = `
+      SELECT r.id, r.analysis_id, r.media_id, r.report_number, r.site_name, r.title,
+             r.inspector_name, r.overall_score, r.compliance_percentage, r.total_workers,
+             r.total_violations, r.compliant_workers, r.non_compliant_workers, r.status,
+             r.created_at, m.original_name as media_filename, m.media_type
+      FROM inspection_reports r
+      LEFT JOIN media m ON r.media_id = m.id
+      WHERE 1=1
+    `;
+    const params: any[] = [];
+
+    if (site && site !== 'All') {
+      query += ` AND r.site_name = ?`;
+      params.push(site);
+    }
+    if (status && status !== 'All') {
+      query += ` AND r.status = ?`;
+      params.push(status);
+    }
+    if (search) {
+      query += ` AND (r.report_number LIKE ? OR r.site_name LIKE ? OR r.title LIKE ? OR m.original_name LIKE ?)`;
+      params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
+    }
+
+    if (sort === 'lowest_compliance') {
+      query += ` ORDER BY r.compliance_percentage ASC`;
+    } else if (sort === 'highest_violations') {
+      query += ` ORDER BY r.total_violations DESC`;
+    } else if (sort === 'oldest') {
+      query += ` ORDER BY r.created_at ASC`;
+    } else {
+      query += ` ORDER BY r.created_at DESC`;
+    }
+
+    const reports = db.prepare(query).all(...params);
+    res.json(reports);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Get Single Inspection Report (Full 8-Section Structured Document)
+app.get('/api/reports/:id', (req, res) => {
+  try {
+    const reportRow = db.prepare(`
+      SELECT * FROM inspection_reports WHERE id = ? OR report_number = ? OR analysis_id = ?
+    `).get(req.params.id, req.params.id, req.params.id) as any;
+
+    if (!reportRow) {
+      // Check if analysis exists to generate on-demand
+      const analysis = db.prepare(`SELECT id FROM analyses WHERE id = ? OR media_id = ?`).get(req.params.id, req.params.id) as any;
+      if (analysis) {
+        const fresh = generateInspectionReport(analysis.id, 'Marcus Vance, Lead Safety Auditor');
+        return res.json(fresh);
+      }
+      return res.status(404).json({ error: 'Inspection report not found' });
+    }
+
+    let parsedDoc = null;
+    try {
+      parsedDoc = JSON.parse(reportRow.report_json);
+    } catch (e) {
+      // Regenerate if malformed
+      parsedDoc = generateInspectionReport(reportRow.analysis_id, reportRow.inspector_name);
+    }
+
+    res.json(parsedDoc);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Trigger Generation of Inspection Report for an Analysis
+app.post('/api/reports/generate', requireAuth, (req, res) => {
+  try {
+    const { analysisId, inspectorName = 'Marcus Vance, Lead Safety Auditor' } = req.body;
+    if (!analysisId) {
+      return res.status(400).json({ error: 'analysisId is required' });
+    }
+
+    const reportDoc = generateInspectionReport(analysisId, inspectorName);
+    res.status(201).json({ message: 'Inspection report generated successfully', report: reportDoc });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Export Report as DOCX (Microsoft Word Document)
+app.get('/api/reports/:id/export/docx', async (req, res) => {
+  try {
+    let reportDoc: any = null;
+    const reportRow = db.prepare(`
+      SELECT * FROM inspection_reports WHERE id = ? OR report_number = ? OR analysis_id = ?
+    `).get(req.params.id, req.params.id, req.params.id) as any;
+
+    if (reportRow) {
+      try {
+        reportDoc = JSON.parse(reportRow.report_json);
+      } catch (e) {}
+    }
+
+    if (!reportDoc) {
+      const analysis = db.prepare(`SELECT id FROM analyses WHERE id = ? OR media_id = ?`).get(req.params.id, req.params.id) as any;
+      if (analysis) {
+        reportDoc = generateInspectionReport(analysis.id, 'Marcus Vance, Lead Safety Auditor');
+      }
+    }
+
+    if (!reportDoc) {
+      return res.status(404).json({ error: 'Inspection report not found for export' });
+    }
+
+    const docxBuffer = await generateDocxReportBuffer(reportDoc);
+    const fileName = `Safety_Inspection_Report_${reportDoc.reportNumber || 'Doc'}.docx`;
+
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+    res.send(docxBuffer);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Export Report as CSV
+app.get('/api/reports/:id/export/csv', (req, res) => {
+  try {
+    let reportDoc: any = null;
+    const reportRow = db.prepare(`
+      SELECT * FROM inspection_reports WHERE id = ? OR report_number = ? OR analysis_id = ?
+    `).get(req.params.id, req.params.id, req.params.id) as any;
+
+    if (reportRow) {
+      try {
+        reportDoc = JSON.parse(reportRow.report_json);
+      } catch (e) {}
+    }
+
+    if (!reportDoc) {
+      const analysis = db.prepare(`SELECT id FROM analyses WHERE id = ? OR media_id = ?`).get(req.params.id, req.params.id) as any;
+      if (analysis) {
+        reportDoc = generateInspectionReport(analysis.id, 'Marcus Vance, Lead Safety Auditor');
+      }
+    }
+
+    if (!reportDoc) {
+      return res.status(404).json({ error: 'Inspection report not found for export' });
+    }
+
+    const csvContent = generateCsvReportString(reportDoc);
+    const fileName = `Safety_Inspection_Report_${reportDoc.reportNumber || 'Doc'}.csv`;
+
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.setHeader('Content-Type', 'text/csv');
+    res.send(csvContent);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Delete Inspection Report (Admin/Manager)
+app.delete('/api/reports/:id', requireAuth, requireRole(['admin', 'safety_manager']), (req, res) => {
+  try {
+    db.prepare(`DELETE FROM inspection_reports WHERE id = ? OR report_number = ?`).run(req.params.id, req.params.id);
+    res.json({ message: 'Inspection report deleted successfully' });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ==================== KNOWLEDGE BASE ENDPOINTS ====================
+
+// List Knowledge Base Documents
+app.get('/api/knowledge/documents', (req, res) => {
+  try {
+    const { category, search } = req.query;
+    let query = `SELECT * FROM knowledge_documents WHERE 1=1`;
+    const params: any[] = [];
+
+    if (category && category !== 'All') {
+      query += ` AND category = ?`;
+      params.push(category);
+    }
+    if (search) {
+      query += ` AND (title LIKE ? OR summary LIKE ? OR original_name LIKE ?)`;
+      params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+    }
+
+    query += ` ORDER BY created_at DESC`;
+    const docs = db.prepare(query).all(...params);
+    res.json(docs);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Get Single Document with all chunks
+app.get('/api/knowledge/documents/:id', (req, res) => {
+  try {
+    const doc = db.prepare(`SELECT * FROM knowledge_documents WHERE id = ?`).get(req.params.id) as any;
+    if (!doc) return res.status(404).json({ error: 'Document not found' });
+
+    const chunks = db.prepare(`
+      SELECT * FROM knowledge_chunks WHERE document_id = ? ORDER BY chunk_index ASC
+    `).all(req.params.id) as any[];
+
+    res.json({ doc, chunks });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Upload New Safety Document (PDF, DOCX, TXT, MD)
+app.post('/api/knowledge/documents', requireAuth, uploadDoc.single('docFile'), async (req, res) => {
+  try {
+    const file = req.file;
+    if (!file) {
+      return res.status(400).json({ error: 'No document file provided' });
+    }
+
+    const {
+      title = path.parse(file.originalname).name.replace(/[-_]/g, ' '),
+      category = 'Company Policy',
+    } = req.body;
+
+    const fileExt = path.extname(file.originalname).toLowerCase().replace('.', '');
+    const docId = `doc-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+
+    // Extract text from document
+    let extractedText = '';
+    try {
+      extractedText = await extractTextFromFile(file.path, fileExt);
+    } catch (parseError: any) {
+      console.warn('Text extraction warning:', parseError);
+      extractedText = `Document: ${file.originalname}\nCategory: ${category}`;
+    }
+
+    // Chunk text
+    const textChunks = chunkDocumentText(extractedText);
+    const summary = extractedText.slice(0, 240).replace(/\n+/g, ' ') + (extractedText.length > 240 ? '...' : '');
+
+    const nowIso = new Date().toISOString();
+
+    db.prepare(`
+      INSERT INTO knowledge_documents (
+        id, title, original_name, file_type, file_size, file_path, category,
+        uploaded_by, status, chunk_count, summary, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'indexed', ?, ?, ?)
+    `).run(
+      docId,
+      title,
+      file.originalname,
+      fileExt,
+      file.size,
+      `/uploads/documents/${file.filename}`,
+      category,
+      (req as any).user?.name || 'Administrator',
+      textChunks.length || 1,
+      summary,
+      nowIso
+    );
+
+    const insertChunk = db.prepare(`
+      INSERT INTO knowledge_chunks (id, document_id, chunk_index, title, content, metadata_json, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    if (textChunks.length === 0) {
+      insertChunk.run(
+        `chk-${docId}-1`,
+        docId,
+        1,
+        title,
+        extractedText || 'No plain text extracted.',
+        JSON.stringify({ section: 'General', standardCode: 'Custom Policy' }),
+        nowIso
+      );
+    } else {
+      textChunks.forEach((chunk, i) => {
+        insertChunk.run(
+          `chk-${docId}-${i + 1}`,
+          docId,
+          i + 1,
+          `${title} - Section ${i + 1}`,
+          chunk,
+          JSON.stringify({ section: `Section ${i + 1}`, standardCode: category }),
+          nowIso
+        );
+      });
+    }
+
+    res.status(201).json({
+      message: 'Document uploaded, parsed, and indexed into Knowledge Base successfully',
+      docId,
+      chunkCount: textChunks.length || 1,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Delete Knowledge Base Document
+app.delete('/api/knowledge/documents/:id', requireAuth, requireRole(['admin', 'safety_manager']), (req, res) => {
+  try {
+    const doc = db.prepare(`SELECT * FROM knowledge_documents WHERE id = ?`).get(req.params.id) as any;
+    if (!doc) return res.status(404).json({ error: 'Document not found' });
+
+    // Remove file from disk
+    try {
+      const fullPath = path.resolve(process.cwd(), doc.file_path.replace(/^\//, ''));
+      if (fs.existsSync(fullPath)) fs.unlinkSync(fullPath);
+    } catch (e) {}
+
+    // Cascade deletion
+    db.prepare(`DELETE FROM knowledge_documents WHERE id = ?`).run(req.params.id);
+    res.json({ message: 'Document removed from Knowledge Base' });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// AI Safety Assistant RAG Query Chat (Supports image-specific inspection context)
+app.post('/api/knowledge/chat', async (req, res) => {
+  try {
+    const { question, inspectionContext } = req.body;
+    if (!question || typeof question !== 'string' || !question.trim()) {
+      return res.status(400).json({ error: 'question string is required' });
+    }
+
+    const response = await querySafetyAssistant(question.trim(), inspectionContext);
+    res.json(response);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Knowledge Chunks Search
+app.get('/api/knowledge/search', (req, res) => {
+  try {
+    const { q } = req.query;
+    if (!q || typeof q !== 'string') {
+      return res.json([]);
+    }
+    const chunks = searchKnowledgeChunks(q);
+    res.json(chunks);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }

@@ -4,6 +4,7 @@ import {
   LayoutDashboard,
   UploadCloud,
   FileBarChart,
+  BookOpen,
   Bell,
   Film,
   TrendingUp,
@@ -40,16 +41,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onToggleCollapse,
 }) => {
   const navItems = [
-    { id: 'dashboard', label: 'Main Dashboard', icon: LayoutDashboard },
-    { id: 'upload', label: 'Upload & Analyze Media', icon: UploadCloud },
-    { id: 'report', label: 'Individual Report', icon: FileBarChart },
-    { id: 'alerts', label: 'Alerts & Violations', icon: Bell, badge: activeAlertCount },
-    { id: 'gallery', label: 'Media Gallery & DB', icon: Film },
-    { id: 'analytics', label: 'Daily & Historical Analytics', icon: TrendingUp },
-    { id: 'tracks', label: 'Worker / Track Analysis', icon: UserCheck },
-    { id: 'policy', label: 'Safety Policy Settings', icon: Sliders },
-    { id: 'users', label: 'User & Admin Management', icon: Users, roleRestriction: 'admin' },
-    { id: 'profile', label: 'Profile & Settings', icon: User },
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'media_analysis', label: 'Media & Analysis', icon: UploadCloud },
+    { id: 'safety_reports_kb', label: 'Safety Reports & Knowledge Base', icon: BookOpen },
+    { id: 'alerts', label: 'Alerts', icon: Bell, badge: activeAlertCount },
+    { id: 'settings', label: 'Settings', icon: Sliders },
   ];
 
   return (

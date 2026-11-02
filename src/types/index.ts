@@ -141,3 +141,165 @@ export interface WorkerTrack {
   riskLevel: 'Low' | 'Medium' | 'High' | 'Critical';
   lastSeen: string;
 }
+
+// ==================== DOCUMENT INTELLIGENCE & KNOWLEDGE BASE TYPES ====================
+
+export interface KnowledgeDocument {
+  id: string;
+  title: string;
+  original_name: string;
+  file_type: string;
+  file_size: number;
+  file_path: string;
+  category: string;
+  uploaded_by: string;
+  status: 'indexed' | 'processing' | 'failed';
+  chunk_count: number;
+  summary: string;
+  created_at: string;
+}
+
+export interface KnowledgeChunk {
+  id: string;
+  document_id: string;
+  chunk_index: number;
+  title: string;
+  content: string;
+  metadata_json: string;
+  created_at: string;
+}
+
+export interface CitationSource {
+  docId: string;
+  docTitle: string;
+  section: string;
+  standardCode: string;
+  snippet: string;
+  relevanceScore: number;
+}
+
+export interface InspectionReportListItem {
+  id: string;
+  analysis_id: string;
+  media_id: string;
+  report_number: string;
+  site_name: string;
+  title: string;
+  inspector_name: string;
+  overall_score: number;
+  compliance_percentage: number;
+  total_workers: number;
+  total_violations: number;
+  compliant_workers: number;
+  non_compliant_workers: number;
+  status: 'Passed' | 'Conditional Pass' | 'Critical Action Required';
+  created_at: string;
+  media_filename?: string;
+  media_type?: string;
+}
+
+export interface InspectionReportDoc {
+  id: string;
+  reportNumber: string;
+  analysisId: string;
+  mediaId: string;
+  createdAt: string;
+  status: 'Passed' | 'Conditional Pass' | 'Critical Action Required';
+  inspectionDetails: {
+    reportNumber: string;
+    inspectionDate: string;
+    timestamp: string;
+    inspector: string;
+    siteName: string;
+    locationCode: string;
+    department: string;
+    industry: string;
+    mediaFilename: string;
+    mediaType: string;
+    detectionModel: string;
+    policyVersion: string;
+    durationMs: number;
+  };
+  executiveSummary: {
+    overallStatus: 'Passed' | 'Conditional Pass' | 'Critical Action Required';
+    summaryParagraph: string;
+    overallSafetyScore: number;
+    overallRiskScore: number;
+    compliancePercentage: number;
+    totalWorkers: number;
+    compliantWorkers: number;
+    nonCompliantWorkers: number;
+    totalViolations: number;
+  };
+  ppeComplianceAnalysis: Array<{
+    category: string;
+    itemKey: string;
+    required: number;
+    detected: number;
+    missing: number;
+    complianceRate: number;
+    status: 'Compliant' | 'Deficient' | 'Hazard Alert';
+    standardCitation: string;
+  }>;
+  violations: Array<{
+    id: string;
+    workerId: string;
+    trackId: string;
+    ppeItem: string;
+    itemLabel: string;
+    severity: 'Critical' | 'High' | 'Medium' | 'Low';
+    confidence: number;
+    bbox: number[];
+    citation: string;
+    description: string;
+    frameNumber: number;
+  }>;
+  hazardAssessment: {
+    riskLevel: 'Low' | 'Medium' | 'High' | 'Critical';
+    likelihoodScore: string;
+    severityGrade: string;
+    potentialInjuries: string[];
+    workplaceImpact: string;
+  };
+  correctiveActions: Array<{
+    id: string;
+    violationTitle: string;
+    standardCitation: string;
+    timeframe: string;
+    actionRequired: string;
+    responsiblePerson: string;
+    sourceDocument: string;
+    priority: string;
+  }>;
+  conclusion: {
+    finalVerdict: string;
+    verdictDescription: string;
+    followUpMandate: string;
+    signOff: {
+      inspectorName: string;
+      title: string;
+      signatureHash: string;
+      signedAt: string;
+    };
+  };
+  supportingEvidence: {
+    originalMediaUrl: string;
+    annotatedMediaUrl: string;
+    mediaType: string;
+    detectionsSummary: string;
+  };
+}
+
+export interface DocIntelligenceDashboardStats {
+  totalReports: number;
+  totalKnowledgeDocs: number;
+  totalChunks: number;
+  totalViolations: number;
+  avgCompliance: number;
+  avgScore: number;
+  frequentViolations: Array<{ ppe_item: string; count: number; severity: string }>;
+  unresolvedCount: number;
+  recentReports: InspectionReportListItem[];
+  recentDocuments: KnowledgeDocument[];
+}
+
