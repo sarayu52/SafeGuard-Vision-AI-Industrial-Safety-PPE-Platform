@@ -1258,15 +1258,15 @@ app.delete('/api/knowledge/documents/:id', requireAuth, requireRole(['admin', 's
   }
 });
 
-// AI Safety Assistant RAG Query Chat (Supports image-specific inspection context)
+// AI Safety Assistant RAG Query Chat (Supports image-specific context and document-specific context)
 app.post('/api/knowledge/chat', async (req, res) => {
   try {
-    const { question, inspectionContext } = req.body;
+    const { question, inspectionContext, documentId } = req.body;
     if (!question || typeof question !== 'string' || !question.trim()) {
       return res.status(400).json({ error: 'question string is required' });
     }
 
-    const response = await querySafetyAssistant(question.trim(), inspectionContext);
+    const response = await querySafetyAssistant(question.trim(), inspectionContext, documentId);
     res.json(response);
   } catch (err: any) {
     res.status(500).json({ error: err.message });

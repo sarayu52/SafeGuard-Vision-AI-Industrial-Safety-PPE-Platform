@@ -126,12 +126,22 @@ export async function extractTextFromFile(filePath: string, fileType: string): P
 /**
  * Retrieve relevant chunks matching query keywords and safety terminology
  */
-export function searchKnowledgeChunks(query: string, limit: number = 6): Array<KnowledgeChunkRecord & { score: number }> {
-  const allChunks = db.prepare(`
+export function searchKnowledgeChunks(
+  query: string,
+  limit: number = 6,
+  documentId?: string
+): Array<KnowledgeChunkRecord & { score: number }> {
+  let sql = `
     SELECT c.*, d.title as doc_title, d.category as doc_category
     FROM knowledge_chunks c
     JOIN knowledge_documents d ON c.document_id = d.id
-  `).all() as any[];
+  `;
+  const params: any[] = [];
+  if (documentId) {
+    sql += ` WHERE c.document_id = ? `;
+    params.push(documentId);
+  }
+  const allChunks = db.prepare(sql).all(...params) as any[];
 
   if (!allChunks.length) return [];
 
@@ -168,8 +178,13 @@ export function searchKnowledgeChunks(query: string, limit: number = 6): Array<K
     return { ...chunk, score };
   });
 
-  return scored
-    .filter((c) => c.score > 0)
+  const filtered = scored.filter((c) => c.score > 0);
+  // If specific document requested and no exact keyword match, return initial chunks of that document
+  if (filtered.length === 0 && documentId && allChunks.length > 0) {
+    return allChunks.slice(0, limit).map((c) => ({ ...c, score: 1 }));
+  }
+
+  return filtered
     .sort((a, b) => b.score - a.score)
     .slice(0, limit);
 }
@@ -198,11 +213,12 @@ export interface InspectionSafetyContext {
 }
 
 /**
- * Ask Knowledge Base AI Assistant (RAG query with exact citations and image-specific context)
+ * Ask Knowledge Base AI Assistant (RAG query with exact citations and document/image context)
  */
 export async function querySafetyAssistant(
   userQuestion: string,
-  inspectionContext?: InspectionSafetyContext
+  inspectionContext?: InspectionSafetyContext,
+  documentId?: string
 ): Promise<{
   answer: string;
   citations: CitationSource[];
@@ -215,7 +231,7 @@ export async function querySafetyAssistant(
     expandedQuery = `${userQuestion} ${violationKeywords}`;
   }
 
-  const matchedChunks = searchKnowledgeChunks(expandedQuery, 5);
+  const matchedChunks = searchKnowledgeChunks(expandedQuery, 5, documentId);
 
   const citations: CitationSource[] = matchedChunks.map((c) => {
     let meta: any = {};

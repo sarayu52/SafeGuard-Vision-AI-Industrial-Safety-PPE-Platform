@@ -343,11 +343,11 @@ export const api = {
     if (!res.ok) throw new Error('Failed to delete knowledge document');
   },
 
-  async askSafetyAssistant(question: string, inspectionContext?: any): Promise<{ answer: string; citations: CitationSource[]; usedAI: boolean }> {
+  async askSafetyAssistant(question: string, inspectionContext?: any, documentId?: string): Promise<{ answer: string; citations: CitationSource[]; usedAI: boolean }> {
     const res = await fetch('/api/knowledge/chat', {
       method: 'POST',
       headers: getAuthHeaders(),
-      body: JSON.stringify({ question, inspectionContext }),
+      body: JSON.stringify({ question, inspectionContext, documentId }),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));

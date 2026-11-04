@@ -38,6 +38,10 @@ export const Header: React.FC<HeaderProps> = ({
       title: 'Individual Incident & Media Analysis Report',
       subtitle: 'Per-worker spatial bounding boxes, confidence tags, and compliance audit',
     },
+    document_intelligence: {
+      title: 'Document Intelligence & Knowledge Base',
+      subtitle: 'Upload safety documents, live chunking & indexing, and document-specific AI assistant',
+    },
     alerts: {
       title: 'Safety Violation Alerts & Active Incidents',
       subtitle: 'Detection-time violation event queue and resolution tracking',
