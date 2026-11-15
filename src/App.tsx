@@ -13,6 +13,7 @@ import { PolicySettings } from './pages/PolicySettings';
 import { UserManagement } from './pages/UserManagement';
 import { ProfileSettings } from './pages/ProfileSettings';
 import { DocumentIntelligence } from './pages/DocumentIntelligence';
+import { AgenticWorkflows } from './pages/AgenticWorkflows';
 import { User, UserRole } from './types';
 import { api } from './services/api';
 
@@ -161,6 +162,10 @@ export default function App() {
               onNavigateToUpload={() => setCurrentTab('upload')}
               onNavigateToAnalysisReport={handleNavigateToReport}
             />
+          )}
+
+          {currentTab === 'agentic_workflows' && (
+            <AgenticWorkflows onNavigateToReport={handleNavigateToReport} />
           )}
 
           {currentTab === 'alerts' && (

@@ -16,6 +16,7 @@ import {
   ChevronLeft,
   ChevronRight,
   HardHat,
+  GitBranch,
 } from 'lucide-react';
 import { UserRole } from '../types';
 
@@ -45,6 +46,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'upload', label: 'Upload & Analyze Media', icon: UploadCloud },
     { id: 'report', label: 'Individual Report', icon: FileBarChart },
     { id: 'document_intelligence', label: 'Document Intelligence & Knowledge Base', icon: BookOpen },
+    { id: 'agentic_workflows', label: 'Agentic Workflows (LangGraph)', icon: GitBranch },
     { id: 'alerts', label: 'Alerts & Violations', icon: Bell, badge: activeAlertCount },
     { id: 'gallery', label: 'Media Gallery & DB', icon: Film },
     { id: 'analytics', label: 'Daily & Historical Analytics', icon: TrendingUp },

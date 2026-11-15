@@ -363,4 +363,45 @@ export const api = {
     if (!res.ok) return [];
     return res.json();
   },
+
+  // LangGraph Agentic Workflows
+  async getAgenticWorkflowTopology(): Promise<{
+    topology: { nodes: any[]; edges: any[]; framework: string };
+    availableAnalyses: Array<{
+      id: string;
+      safety_score: number;
+      confirmed_violations: number;
+      original_name: string;
+      site_name: string;
+    }>;
+    availableDocuments: Array<{
+      id: string;
+      title: string;
+      category: string;
+      chunk_count: number;
+    }>;
+  }> {
+    const res = await fetch('/api/agentic-workflow/topology', {
+      headers: getAuthHeaders(false),
+    });
+    if (!res.ok) throw new Error('Failed to load LangGraph workflow topology');
+    return res.json();
+  },
+
+  async runAgenticWorkflow(payload: {
+    query: string;
+    analysisId?: string | null;
+    documentId?: string | null;
+  }): Promise<any> {
+    const res = await fetch('/api/agentic-workflow/run', {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'LangGraph agentic workflow execution failed');
+    }
+    return res.json();
+  },
 };

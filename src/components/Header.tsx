@@ -42,6 +42,10 @@ export const Header: React.FC<HeaderProps> = ({
       title: 'Document Intelligence & Knowledge Base',
       subtitle: 'Upload safety documents, live chunking & indexing, and document-specific AI assistant',
     },
+    agentic_workflows: {
+      title: 'LangGraph Agentic Safety Workflows',
+      subtitle: 'Multi-node StateGraph orchestration with conditional routing, RAG, and answer validation',
+    },
     alerts: {
       title: 'Safety Violation Alerts & Active Incidents',
       subtitle: 'Detection-time violation event queue and resolution tracking',

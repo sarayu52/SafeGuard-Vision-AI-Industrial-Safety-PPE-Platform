@@ -303,3 +303,84 @@ export interface DocIntelligenceDashboardStats {
   recentDocuments: KnowledgeDocument[];
 }
 
+// ==================== LANGGRAPH AGENTIC WORKFLOW TYPES ====================
+
+export interface WorkflowTopologyNode {
+  id: string;
+  label: string;
+  role: string;
+  description: string;
+}
+
+export interface WorkflowTopologyEdge {
+  from: string;
+  to: string;
+  type: 'direct' | 'conditional';
+  label: string;
+}
+
+export interface WorkflowExecutionStep {
+  step: number;
+  nodeId: string;
+  nodeLabel: string;
+  status: 'completed' | 'refined';
+  durationMs: number;
+  edgeTaken: string;
+  summary: string;
+  outputPreview: Record<string, any>;
+}
+
+export interface AgenticWorkflowRunResult {
+  query: string;
+  intent: 'visual_inspection' | 'document_compliance' | 'hybrid_investigation' | 'general_safety';
+  requiresVisualRetrieval: boolean;
+  requiresDocumentRetrieval: boolean;
+  extractedEntities: string[];
+  visualEvidence: {
+    analysisCount: number;
+    totalWorkers: number;
+    totalViolations: number;
+    avgSafetyScore: number;
+    activeAlertsCount: number;
+    alertMessages: string[];
+    records: Array<{
+      analysisId: string;
+      mediaId: string;
+      fileName: string;
+      siteName: string;
+      industry: string;
+      safetyScore: number;
+      riskScore: number;
+      riskLevel: string;
+      totalPersons: number;
+      confirmedViolations: number;
+      createdAt: string;
+      workerViolations: Array<{
+        trackId: string;
+        item: string;
+        label: string;
+        confidence: number;
+      }>;
+    }>;
+  } | null;
+  documentEvidence: {
+    chunkCount: number;
+    citations: CitationSource[];
+    snippets: Array<{
+      docTitle: string;
+      section: string;
+      standardCode: string;
+      content: string;
+    }>;
+  } | null;
+  validationStatus: 'passed' | 'needs_refinement';
+  validationNotes: string;
+  confidenceScore: number;
+  retryCount: number;
+  usedAI: boolean;
+  finalAnswer: string;
+  executionTrace: WorkflowExecutionStep[];
+  totalDurationMs: number;
+}
+
+

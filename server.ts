@@ -29,6 +29,10 @@ import {
   generateDocxReportBuffer,
   generateCsvReportString,
 } from './server/reportGeneratorService.ts';
+import {
+  getWorkflowTopology,
+  runAgenticSafetyWorkflow,
+} from './server/langgraphWorkflow.ts';
 
 // Initialize SQLite database
 initDatabase();
@@ -1284,6 +1288,55 @@ app.get('/api/knowledge/search', (req, res) => {
     res.json(chunks);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+// ==================== LANGGRAPH AGENTIC WORKFLOW ENDPOINTS ====================
+
+// Get LangGraph Workflow Topology & Context Selectors
+app.get('/api/agentic-workflow/topology', (_req, res) => {
+  try {
+    const topology = getWorkflowTopology();
+    const analyses = db
+      .prepare(
+        `SELECT a.id, a.safety_score, a.confirmed_violations, m.original_name, m.site_name
+         FROM analyses a
+         JOIN media m ON a.media_id = m.id
+         ORDER BY a.created_at DESC
+         LIMIT 20`
+      )
+      .all();
+    const documents = db
+      .prepare(`SELECT id, title, category, chunk_count FROM knowledge_documents ORDER BY created_at DESC`)
+      .all();
+
+    res.json({
+      topology,
+      availableAnalyses: analyses,
+      availableDocuments: documents,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Execute LangGraph StateGraph Agentic Safety Workflow
+app.post('/api/agentic-workflow/run', async (req, res) => {
+  try {
+    const { query, analysisId, documentId } = req.body;
+    if (!query || typeof query !== 'string' || !query.trim()) {
+      return res.status(400).json({ error: 'query string is required' });
+    }
+
+    const result = await runAgenticSafetyWorkflow({
+      query: query.trim(),
+      analysisId: analysisId || null,
+      documentId: documentId || null,
+    });
+    res.json(result);
+  } catch (err: any) {
+    console.error('LangGraph workflow execution error:', err);
+    res.status(500).json({ error: err.message || 'Agentic workflow execution failed' });
   }
 });
 
