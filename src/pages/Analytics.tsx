@@ -75,7 +75,7 @@ export const Analytics: React.FC<AnalyticsProps> = ({ defaultSite }) => {
   ];
 
   const handleDownloadDailyCSV = () => {
-    const csvContent = `SafeGuard Vision Daily Workplace Audit Report - ${selectedDate}
+    const csvContent = `SafeGuard.AI Daily Workplace Audit Report - ${selectedDate}
 Date,Total Media Analyzed,Persons Detected,PPE Checks,Confirmed Violations,Unverified Checks,Daily Safety Score,Daily Risk Index
 ${selectedDate},14,38,152,7,3,86.4%,28.2%
 
@@ -126,7 +126,7 @@ Nova Chemical Synthesis Complex,Industrial Production Units,2,72.0%,3
         <div className="flex items-center gap-2">
           <button
             onClick={() => setShowReportModal(true)}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-medium shadow-xs transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 px-3.5 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-medium shadow-xs transition-colors cursor-pointer"
           >
             <Printer className="w-3.5 h-3.5" />
             <span>Generate Daily Audit Report</span>
@@ -237,7 +237,7 @@ Nova Chemical Synthesis Complex,Industrial Production Units,2,72.0%,3
                 <XAxis dataKey="hour" stroke="#94a3b8" fontSize={11} tickLine={false} />
                 <YAxis stroke="#94a3b8" fontSize={11} tickLine={false} />
                 <Tooltip
-                  contentStyle={{ backgroundColor: '#0f172a', borderRadius: '8px', border: 'none', color: '#fff', fontSize: '12px' }}
+                  contentStyle={{ backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #e2e8f0', color: '#0f172a', boxShadow: '0 4px 12px rgba(15,23,42,0.08)', fontSize: '12px' }}
                 />
                 <Bar dataKey="incidents" fill="#ef4444" name="Violations Count" radius={[4, 4, 0, 0]} />
               </BarChart>
@@ -258,7 +258,7 @@ Nova Chemical Synthesis Complex,Industrial Production Units,2,72.0%,3
                 <XAxis dataKey="date" stroke="#94a3b8" fontSize={11} tickLine={false} />
                 <YAxis domain={[60, 100]} stroke="#94a3b8" fontSize={11} tickLine={false} unit="%" />
                 <Tooltip
-                  contentStyle={{ backgroundColor: '#0f172a', borderRadius: '8px', border: 'none', color: '#fff', fontSize: '12px' }}
+                  contentStyle={{ backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #e2e8f0', color: '#0f172a', boxShadow: '0 4px 12px rgba(15,23,42,0.08)', fontSize: '12px' }}
                 />
                 <Line type="monotone" dataKey="safetyScore" stroke="#0d9488" strokeWidth={2.5} name="Safety Score" dot={{ r: 4 }} />
               </LineChart>
@@ -380,7 +380,7 @@ Nova Chemical Synthesis Complex,Industrial Production Units,2,72.0%,3
               </button>
               <button
                 onClick={handlePrintDailyPDF}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-medium transition-colors"
+                className="flex items-center gap-1.5 px-3.5 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-medium transition-colors"
               >
                 <Printer className="w-3.5 h-3.5" />
                 <span>Print Official PDF</span>

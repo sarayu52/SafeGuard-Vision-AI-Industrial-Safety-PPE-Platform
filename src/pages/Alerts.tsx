@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { api } from '../services/api';
 import { SafetyAlert } from '../types';
+import { useToast } from '../context/ToastContext';
 
 interface AlertsProps {
   onNavigateToReport: (analysisId: string) => void;
@@ -22,6 +23,7 @@ interface AlertsProps {
 }
 
 export const Alerts: React.FC<AlertsProps> = ({ onNavigateToReport, defaultSite }) => {
+  const { showToast } = useToast();
   const [alerts, setAlerts] = useState<SafetyAlert[]>([]);
   const [activeCount, setActiveCount] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -69,8 +71,9 @@ export const Alerts: React.FC<AlertsProps> = ({ onNavigateToReport, defaultSite 
       setSelectedAlert(null);
       setResolutionNotes('');
       await loadAlerts();
+      showToast(`Alert marked as ${newStatus}.`, 'success');
     } catch (err: any) {
-      alert(`Failed to update alert: ${err.message}`);
+      showToast(`Failed to update alert: ${err.message}`, 'error');
     } finally {
       setIsUpdating(false);
     }

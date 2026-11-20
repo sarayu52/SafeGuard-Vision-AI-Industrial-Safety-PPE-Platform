@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 
-type Theme = 'dark' | 'light';
+type Theme = 'light' | 'dark';
 
 interface ThemeContextType {
   theme: Theme;
@@ -9,36 +9,27 @@ interface ThemeContextType {
 }
 
 const ThemeContext = createContext<ThemeContextType>({
-  theme: 'dark',
+  theme: 'light',
   toggleTheme: () => {},
   setTheme: () => {},
 });
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [theme, setThemeState] = useState<Theme>(() => {
-    const saved = localStorage.getItem('safeguard_theme');
-    if (saved === 'light' || saved === 'dark') return saved;
-    return 'dark'; // Default to professional industrial dark theme
-  });
+  const [theme, setThemeState] = useState<Theme>('light');
 
   useEffect(() => {
-    localStorage.setItem('safeguard_theme', theme);
+    localStorage.setItem('safeguard_theme', 'light');
     const root = document.documentElement;
-    if (theme === 'dark') {
-      root.classList.add('dark');
-      root.classList.remove('light');
-    } else {
-      root.classList.remove('dark');
-      root.classList.add('light');
-    }
+    root.classList.remove('dark');
+    root.classList.add('light');
   }, [theme]);
 
   const toggleTheme = () => {
-    setThemeState((prev) => (prev === 'dark' ? 'light' : 'dark'));
+    setThemeState('light');
   };
 
-  const setTheme = (t: Theme) => {
-    setThemeState(t);
+  const setTheme = (_t: Theme) => {
+    setThemeState('light');
   };
 
   return (

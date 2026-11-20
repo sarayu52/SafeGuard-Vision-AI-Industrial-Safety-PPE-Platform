@@ -11,8 +11,10 @@ import {
 } from 'lucide-react';
 import { api } from '../services/api';
 import { SafetyPolicyConfig } from '../types';
+import { useToast } from '../context/ToastContext';
 
 export const PolicySettings: React.FC = () => {
+  const { showToast } = useToast();
   const [version, setVersion] = useState('v2.4-Standard-OSHA');
   const [industryType, setIndustryType] = useState('General Industrial & Construction');
   const [modelPath, setModelPath] = useState('models/yolov8_ppe_trained.pt');
@@ -80,9 +82,10 @@ export const PolicySettings: React.FC = () => {
       });
 
       setSaveSuccess(true);
+      showToast('Safety policy weights & configuration deployed.', 'success');
       setTimeout(() => setSaveSuccess(false), 3000);
     } catch (err: any) {
-      alert(`Policy update failed: ${err.message}`);
+      showToast(`Policy update failed: ${err.message}`, 'error');
     } finally {
       setIsSaving(false);
     }

@@ -292,7 +292,7 @@ export function generateInspectionReport(analysisId: string, inspectorName: stri
       timeframe: 'Ongoing (Daily Shift Check)',
       actionRequired: 'Maintain 100% compliance routine with morning toolbox talks and verification audits.',
       responsiblePerson: 'Shift Supervisor',
-      sourceDocument: 'SafeGuard Vision Enterprise Safety SOP',
+      sourceDocument: 'SafeGuard.AI Multimodal Safety SOP',
       priority: 'Low',
     });
   }
@@ -368,7 +368,7 @@ export function generateInspectionReport(analysisId: string, inspectorName: stri
       followUpMandate: status === 'Passed' ? 'Standard routine audit cycle (7 days).' : 'Mandatory re-audit within 24 hours of supervisor sign-off.',
       signOff: {
         inspectorName,
-        title: 'SafeGuard Vision Certified Safety Auditor',
+        title: 'SafeGuard.AI Certified Safety Auditor',
         signatureHash: `SHA256:${Buffer.from(`${reportNumber}-${analysisId}-${nowIso}`).toString('hex').slice(0, 32)}`,
         signedAt: nowIso,
       },
@@ -562,13 +562,13 @@ export async function generateDocxReportBuffer(report: InspectionReportDoc): Pro
         children: [
           // Title & Header
           new Paragraph({
-            text: 'SAFEGUARD VISION — AI OCCUPATIONAL SAFETY INSPECTION REPORT',
+            text: 'SAFEGUARD.AI — MULTIMODAL WORKPLACE SAFETY INSPECTION REPORT',
             heading: HeadingLevel.HEADING_1,
             alignment: AlignmentType.CENTER,
             spacing: { after: 120 },
             children: [
               new TextRun({
-                text: 'SafeGuard Vision — Enterprise PPE Inspection Report',
+                text: 'SafeGuard.AI — Enterprise PPE Inspection Report',
                 bold: true,
                 color: primaryColor,
                 size: 32,

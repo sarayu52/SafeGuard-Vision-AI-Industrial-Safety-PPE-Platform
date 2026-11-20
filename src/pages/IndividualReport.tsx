@@ -42,6 +42,7 @@ import {
 import { api } from '../services/api';
 import { AnalysisReport, PersonDetection, SafetyAlert, CitationSource } from '../types';
 import { useTheme } from '../context/ThemeContext';
+import { useToast } from '../context/ToastContext';
 
 interface IndividualReportProps {
   analysisId: string | null;
@@ -57,6 +58,7 @@ export const IndividualReport: React.FC<IndividualReportProps> = ({
   onNavigateToInspectionReport,
 }) => {
   const { theme } = useTheme();
+  const { showToast } = useToast();
   const isDark = theme === 'dark';
 
   const [report, setReport] = useState<AnalysisReport | null>(null);
@@ -126,7 +128,7 @@ export const IndividualReport: React.FC<IndividualReportProps> = ({
       const totalW = report.persons.length;
       const violationsCount = report.analysis.confirmed_violations;
       const score = report.analysis.safety_score;
-      const initialWelcome = `Hello! I am the **SafeGuard Vision AI Safety Assistant** for **${report.media.original_name}** at ${report.media.site_name}.
+      const initialWelcome = `Hello! I am the **SafeGuard.AI Safety Assistant** for **${report.media.original_name}** at ${report.media.site_name}.
 
 This image was evaluated with a **${score}% Overall Safety Score** and **${violationsCount} confirmed violation${violationsCount === 1 ? '' : 's'}** across ${totalW} detected worker${totalW === 1 ? '' : 's'}.
 
@@ -223,8 +225,9 @@ I am grounded in this specific image's analysis and official OSHA regulations (i
         confidenceThreshold: customConf,
       });
       await loadReport();
+      showToast('Re-analysis complete. Metrics refreshed.', 'success');
     } catch (err: any) {
-      alert(`Re-analysis failed: ${err.message}`);
+      showToast(`Re-analysis failed: ${err.message}`, 'error');
     } finally {
       setIsReanalyzing(false);
     }
@@ -270,10 +273,11 @@ I am grounded in this specific image's analysis and official OSHA regulations (i
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `SafeGuard_Inspection_${report.analysis.id}.csv`);
+    link.setAttribute('download', `SafeGuardAI_Inspection_${report.analysis.id}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    showToast('Inspection report CSV exported.', 'success');
   };
 
   const handlePrintPDF = () => {
@@ -578,21 +582,21 @@ I am grounded in this specific image's analysis and official OSHA regulations (i
           {/* Full Color Original Image Display (never blacked out) */}
           {viewMode === 'split' ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="relative rounded-xl overflow-hidden bg-slate-950 border border-slate-800 flex items-center justify-center">
+              <div className={`relative rounded-xl overflow-hidden flex items-center justify-center border ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-100 border-slate-200'}`}>
                 <img src={media.file_path} alt="Raw surveillance feed" className="w-full h-auto object-contain max-h-[460px]" />
-                <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded text-[10px] font-bold bg-slate-900/80 text-white">
+                <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded text-[10px] font-bold bg-white/95 text-slate-800 border border-slate-200 shadow-xs">
                   RAW ORIGINAL IMAGE
                 </span>
               </div>
-              <div className="relative rounded-xl overflow-hidden bg-slate-950 border border-slate-800 flex items-center justify-center">
+              <div className={`relative rounded-xl overflow-hidden flex items-center justify-center border ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-100 border-slate-200'}`}>
                 <img src={media.processed_path || media.file_path} alt="YOLOv8 Annotated" className="w-full h-auto object-contain max-h-[460px]" />
-                <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded text-[10px] font-bold bg-teal-600 text-white">
+                <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded text-[10px] font-bold bg-teal-600 text-white shadow-xs">
                   YOLOv8 ANNOTATED
                 </span>
               </div>
             </div>
           ) : (
-            <div className="relative rounded-xl overflow-hidden bg-slate-950 border border-slate-800 min-h-[380px] flex items-center justify-center">
+            <div className={`relative rounded-xl overflow-hidden border min-h-[380px] flex items-center justify-center ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-100 border-slate-200'}`}>
               {/* Underlying Original Image in full color */}
               <img
                 src={media.file_path}
@@ -934,10 +938,10 @@ I am grounded in this specific image's analysis and official OSHA regulations (i
                   {detectedIssuesList.map((issue) => (
                     <tr key={issue.id} className={`${isDark ? 'hover:bg-slate-800/40' : 'hover:bg-slate-50/80'} transition-colors`}>
                       <td className="py-3 px-4 font-medium whitespace-nowrap">
-                        <span className="font-mono text-teal-400">{issue.worker}</span>
+                        <span className="font-mono text-teal-700">{issue.worker}</span>
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
-                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-800 border border-slate-700">
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
                           {issue.ppeCategory}
                         </span>
                       </td>
@@ -945,14 +949,14 @@ I am grounded in this specific image's analysis and official OSHA regulations (i
                         <span
                           className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
                             issue.severity === 'Critical'
-                              ? 'bg-red-500/15 text-red-400 border-red-500/30'
-                              : 'bg-amber-500/15 text-amber-400 border-amber-500/30'
+                              ? 'bg-red-50 text-red-700 border-red-200'
+                              : 'bg-amber-50 text-amber-700 border-amber-200'
                           }`}
                         >
                           {issue.severity}
                         </span>
                       </td>
-                      <td className="py-3 px-4 max-w-xs text-slate-300 leading-snug">
+                      <td className="py-3 px-4 max-w-xs text-slate-700 leading-snug">
                         {issue.riskExplanation}
                       </td>
                       <td className="py-3 px-4 text-center font-mono font-bold text-teal-400">
@@ -1058,18 +1062,18 @@ I am grounded in this specific image's analysis and official OSHA regulations (i
 
                   {/* Regulatory Citations */}
                   {msg.citations && msg.citations.length > 0 && (
-                    <div className="mt-3 pt-2.5 border-t border-slate-700/50 space-y-1.5">
-                      <span className="text-[10px] font-bold text-teal-400 uppercase tracking-wider block">
+                    <div className="mt-3 pt-2.5 border-t border-slate-200 space-y-1.5">
+                      <span className="text-[10px] font-bold text-teal-700 uppercase tracking-wider block">
                         Official Regulatory Citations:
                       </span>
                       <div className="space-y-1">
                         {msg.citations.map((c, i) => (
-                          <div key={i} className="p-2 rounded-lg bg-slate-950/60 border border-slate-800 text-[11px] space-y-0.5">
-                            <div className="flex items-center justify-between text-teal-400 font-semibold">
+                          <div key={i} className="p-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px] space-y-0.5">
+                            <div className="flex items-center justify-between text-teal-700 font-semibold">
                               <span>{c.standardCode} ({c.section})</span>
-                              <span className="text-[10px] text-slate-400 font-mono">{c.relevanceScore}% Match</span>
+                              <span className="text-[10px] text-slate-500 font-mono">{c.relevanceScore}% Match</span>
                             </div>
-                            <p className="text-slate-400 text-[10px] line-clamp-2">{c.snippet}</p>
+                            <p className="text-slate-600 text-[10px] line-clamp-2">{c.snippet}</p>
                           </div>
                         ))}
                       </div>
@@ -1080,7 +1084,7 @@ I am grounded in this specific image's analysis and official OSHA regulations (i
                 </div>
 
                 {msg.role === 'user' && (
-                  <div className="w-7 h-7 rounded-lg bg-slate-800 text-slate-300 flex items-center justify-center shrink-0 mt-0.5">
+                  <div className="w-7 h-7 rounded-lg bg-teal-50 border border-teal-200 text-teal-700 flex items-center justify-center shrink-0 mt-0.5">
                     <Users className="w-3.5 h-3.5" />
                   </div>
                 )}

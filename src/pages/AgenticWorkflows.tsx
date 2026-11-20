@@ -168,22 +168,23 @@ export const AgenticWorkflows: React.FC<AgenticWorkflowsProps> = ({ onNavigateTo
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       {/* Top Hero Banner */}
-      <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 border border-slate-800 rounded-2xl p-6 text-white shadow-sm">
+      <div className="bg-white border border-slate-200 rounded-2xl p-6 text-slate-900">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-teal-500/15 text-teal-300 border border-teal-500/30 flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-teal-700">
+              <span className="inline-flex items-center gap-1.5">
                 <GitBranch className="w-3.5 h-3.5" />
                 @langchain/langgraph StateGraph
               </span>
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+              <span className="text-slate-300">·</span>
+              <span className="text-indigo-700">
                 5 Nodes · Conditional Routing · Self-Correction Loop
               </span>
             </div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
               LangGraph Agentic Safety Workflows
             </h1>
-            <p className="text-xs text-slate-300 max-w-3xl leading-relaxed">
+            <p className="text-xs text-slate-600 max-w-3xl leading-relaxed">
               Multi-step agentic orchestration graph connecting Query Analysis, YOLOv8 Visual Detection Retrieval,
               Knowledge Base Document Retrieval, Gemini AI Answer Generation, and Grounding Answer Validation with
               dynamic conditional routing.
@@ -191,13 +192,13 @@ export const AgenticWorkflows: React.FC<AgenticWorkflowsProps> = ({ onNavigateTo
           </div>
 
           <div className="flex items-center gap-3 shrink-0 text-xs">
-            <div className="px-3.5 py-2.5 rounded-xl bg-slate-800/80 border border-slate-700/70">
-              <span className="text-[10px] uppercase tracking-wider text-slate-400 block">Compiled Nodes</span>
-              <span className="text-base font-bold text-teal-300">{coreNodes.length || 5} Active</span>
+            <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200">
+              <span className="text-[10px] uppercase tracking-wider text-slate-500 block">Compiled Nodes</span>
+              <span className="text-base font-bold font-mono tabular-figures text-teal-700">{coreNodes.length || 5} Active</span>
             </div>
-            <div className="px-3.5 py-2.5 rounded-xl bg-slate-800/80 border border-slate-700/70">
-              <span className="text-[10px] uppercase tracking-wider text-slate-400 block">Graph Edges</span>
-              <span className="text-base font-bold text-indigo-300">{edges.length || 10} Configured</span>
+            <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200">
+              <span className="text-[10px] uppercase tracking-wider text-slate-500 block">Graph Edges</span>
+              <span className="text-base font-bold font-mono tabular-figures text-indigo-700">{edges.length || 10} Configured</span>
             </div>
           </div>
         </div>
@@ -624,7 +625,7 @@ export const AgenticWorkflows: React.FC<AgenticWorkflowsProps> = ({ onNavigateTo
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                        <span className="w-5 h-5 rounded-full bg-slate-900 text-white text-[10px] font-bold flex items-center justify-center">
+                        <span className="w-5 h-5 rounded-full bg-teal-600 text-white text-[10px] font-bold flex items-center justify-center">
                           {step.step}
                         </span>
                         {step.nodeLabel}
@@ -648,7 +649,7 @@ export const AgenticWorkflows: React.FC<AgenticWorkflowsProps> = ({ onNavigateTo
                 <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wider block">
                   Inspected Node State Output ({inspectedNodeId})
                 </span>
-                <pre className="p-3 rounded-xl bg-slate-900 text-teal-300 text-[10px] font-mono overflow-x-auto max-h-56">
+                <pre className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-[10px] font-mono overflow-x-auto max-h-56">
                   {JSON.stringify(inspectedSteps[inspectedSteps.length - 1].outputPreview, null, 2)}
                 </pre>
               </div>

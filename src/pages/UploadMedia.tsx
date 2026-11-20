@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   UploadCloud,
   FileCheck2,
@@ -6,6 +6,11 @@ import {
   HardHat,
   Sliders,
   Play,
+  Pause,
+  Square,
+  Camera,
+  Video,
+  VideoOff,
   Layers,
   Sparkles,
   CheckCircle2,
@@ -22,8 +27,13 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { api } from '../services/api';
+import { useToast } from '../context/ToastContext';
+import liveDetectionPhoto from '../assets/images/workplace_live_detection_1795015114701.jpg';
+import compliantWorkerPhoto from '../assets/images/workplace_compliant_worker_1795015098072.jpg';
+import vestViolationPhoto from '../assets/images/workplace_vest_violation_1795015097271.jpg';
 
 interface UploadMediaProps {
+  mediaMode?: 'all' | 'image' | 'video';
   onAnalysisComplete: (analysisId: string) => void;
   onNavigateToInspectionReport?: (analysisId: string) => void;
   onNavigateToKnowledgeAssistant?: () => void;
@@ -31,15 +41,30 @@ interface UploadMediaProps {
 }
 
 export const UploadMedia: React.FC<UploadMediaProps> = ({
+  mediaMode = 'all',
   onAnalysisComplete,
   onNavigateToInspectionReport,
   onNavigateToKnowledgeAssistant,
   defaultSite,
 }) => {
+  const { showToast } = useToast();
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const videoPreviewRef = useRef<HTMLVideoElement>(null);
+  const liveVideoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const [isVideoPlaying, setIsVideoPlaying] = useState(false);
+  const [isCameraActive, setIsCameraActive] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
+      }
+    };
+  }, []);
 
   // Form Configuration
   const [siteName, setSiteName] = useState(defaultSite === 'All' ? 'Apex Construction Site B' : (defaultSite || 'Apex Construction Site B'));
@@ -73,9 +98,20 @@ export const UploadMedia: React.FC<UploadMediaProps> = ({
   } | null>(null);
 
   const handleFileChange = (file: File) => {
-    const validExtensions = /\.(jpe?g|png|webp|bmp|svg|mp4|avi|mov|mkv|webm)$/i;
+    const validExtensions =
+      mediaMode === 'image'
+        ? /\.(jpe?g|png|webp|bmp|svg)$/i
+        : mediaMode === 'video'
+        ? /\.(mp4|avi|mov|mkv|webm)$/i
+        : /\.(jpe?g|png|webp|bmp|svg|mp4|avi|mov|mkv|webm)$/i;
     if (!validExtensions.test(file.name)) {
-      setErrorMessage('Unsupported file format. Please upload JPG, PNG, WEBP, BMP, SVG, MP4, AVI, MOV, or WEBM.');
+      setErrorMessage(
+        mediaMode === 'image'
+          ? 'Unsupported image format. Please upload JPG, PNG, WEBP, BMP, or SVG.'
+          : mediaMode === 'video'
+          ? 'Unsupported video format. Please upload MP4, AVI, MOV, MKV, or WEBM.'
+          : 'Unsupported file format. Please upload JPG, PNG, WEBP, BMP, SVG, MP4, AVI, MOV, or WEBM.'
+      );
       return;
     }
 
@@ -92,7 +128,58 @@ export const UploadMedia: React.FC<UploadMediaProps> = ({
     if (file.type.startsWith('image/') || file.type.startsWith('video/')) {
       const url = URL.createObjectURL(file);
       setPreviewUrl(url);
+      setIsVideoPlaying(false);
     }
+  };
+
+  const handleStartCamera = async () => {
+    try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showToast('Live camera capture is not supported in this browser.', 'warning');
+        return;
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } });
+      streamRef.current = stream;
+      setIsCameraActive(true);
+      setTimeout(() => {
+        if (liveVideoRef.current) {
+          liveVideoRef.current.srcObject = stream;
+          liveVideoRef.current.play().catch(() => {});
+        }
+      }, 60);
+      showToast('Live CCTV / Webcam feed connected.', 'info');
+    } catch (err: any) {
+      showToast(err?.message || 'Camera permission denied or unavailable.', 'error');
+    }
+  };
+
+  const handleStopCamera = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    setIsCameraActive(false);
+  };
+
+  const handleCaptureCameraFrame = () => {
+    const videoEl = liveVideoRef.current;
+    if (!videoEl) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = videoEl.videoWidth || 1280;
+    canvas.height = videoEl.videoHeight || 720;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const file = new File([blob], `CCTV_Live_Capture_${Date.now()}.png`, { type: 'image/png' });
+      handleStopCamera();
+      setErrorMessage(null);
+      setSelectedFile(file);
+      setCompletedAnalysis(null);
+      setPreviewUrl(URL.createObjectURL(file));
+      showToast('Live frame captured. Click Upload & Run YOLOv8 Analysis to inspect.', 'success');
+    }, 'image/png');
   };
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -121,35 +208,35 @@ export const UploadMedia: React.FC<UploadMediaProps> = ({
     let sampleUrl = '';
 
     if (sampleType === 'construction') {
-      mockName = 'Tower_Crane_Rigging_Shift_01.svg';
+      mockName = 'Construction_Site_Helmet_Check.jpg';
       mockIndustry = 'Construction Sites';
       mockSite = 'Apex Construction Site B';
       mockZone = 'ZONE-4B-CRANE';
-      sampleUrl = '/samples/construction.svg';
+      sampleUrl = liveDetectionPhoto;
     } else if (sampleType === 'auto') {
-      mockName = 'Chassis_Robotic_Welding_Cell.svg';
+      mockName = 'Plant_Safety_Engineer_Full_PPE.jpg';
       mockIndustry = 'Automobile Assembly Lines';
       mockSite = 'Detroit Auto Works Plant 3';
       mockZone = 'CELL-WELD-08';
-      sampleUrl = '/samples/auto_assembly.svg';
+      sampleUrl = compliantWorkerPhoto;
     } else if (sampleType === 'warehouse') {
-      mockName = 'High_Bay_Aisle_Forklift_Cross.svg';
+      mockName = 'Warehouse_Aisle_Vest_Inspection.jpg';
       mockIndustry = 'Warehouses and Logistics Centers';
       mockSite = 'Central Distribution Hub 1';
       mockZone = 'AISLE-12-HIGHBAY';
-      sampleUrl = '/samples/warehouse.svg';
+      sampleUrl = vestViolationPhoto;
     } else {
-      mockName = 'Acid_Reaction_Manifold_Inspection.svg';
+      mockName = 'Production_Floor_Inspection.jpg';
       mockIndustry = 'Industrial Production Units';
       mockSite = 'Nova Chemical Synthesis Complex';
       mockZone = 'UNIT-CAT-03';
-      sampleUrl = '/samples/construction.svg';
+      sampleUrl = compliantWorkerPhoto;
     }
 
     try {
       const res = await fetch(sampleUrl);
       const blob = await res.blob();
-      const file = new File([blob], mockName, { type: 'image/svg+xml' });
+      const file = new File([blob], mockName, { type: blob.type || 'image/jpeg' });
       setIndustry(mockIndustry);
       setSiteName(mockSite);
       setLocationCode(mockZone);
@@ -215,76 +302,98 @@ export const UploadMedia: React.FC<UploadMediaProps> = ({
       });
 
       // Automatic navigation to individual image analysis and report page
+      showToast('YOLOv8 safety analysis complete! Opening inspection report...', 'success');
       if (targetAnalysisId && onAnalysisComplete) {
         setTimeout(() => {
           onAnalysisComplete(targetAnalysisId);
         }, 600);
       }
     } catch (err: any) {
-      setErrorMessage(err.message || 'Analysis pipeline failed. Check server logs.');
+      const msg = err.message || 'Analysis pipeline failed. Check server logs.';
+      setErrorMessage(msg);
+      showToast(msg, 'error');
       setIsUploading(false);
     }
   };
 
   return (
-    <div className="p-6 max-w-6xl mx-auto space-y-6">
+    <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-6">
       {/* AI Workflow Stepper Header */}
-      <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 border border-slate-800 rounded-xl p-4 text-white shadow-sm">
-        <div className="flex items-center gap-2 mb-3">
-          <Sparkles className="w-4 h-4 text-teal-400" />
-          <span className="text-xs font-bold uppercase tracking-wider text-teal-300">
-            SafeGuard Vision · Integrated End-to-End AI Safety Workflow
+      <div className="bg-white border border-slate-200 rounded-xl p-4 text-slate-900">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div className="flex items-center gap-2">
+            {mediaMode === 'video' ? (
+              <FileVideo className="w-4 h-4 text-sky-600" />
+            ) : mediaMode === 'image' ? (
+              <FileImage className="w-4 h-4 text-teal-600" />
+            ) : (
+              <Sparkles className="w-4 h-4 text-teal-600" />
+            )}
+            <span className="text-xs font-bold uppercase tracking-wider text-blue-700">
+              {mediaMode === 'image'
+                ? 'SafeGuard.AI · Image Detection (YOLOv8 Snapshot Audit)'
+                : mediaMode === 'video'
+                ? 'SafeGuard.AI · Video Detection (CCTV & Live Stream Inspection)'
+                : 'SafeGuard.AI · Integrated End-to-End AI Safety Workflow'}
+            </span>
+          </div>
+          <span className="text-[11px] text-slate-500">
+            {mediaMode === 'image'
+              ? 'High-resolution worker & PPE bounding-box detection'
+              : mediaMode === 'video'
+              ? 'Multi-frame temporal worker tracking & PPE verification'
+              : 'Automated PPE audit + regulatory cross-check'}
           </span>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 text-xs">
-          <div className="p-2.5 rounded-lg bg-teal-500/15 border border-teal-500/30 flex flex-col justify-between">
-            <span className="text-[10px] text-teal-300 font-bold uppercase">Step 1</span>
-            <span className="font-semibold text-white mt-1">Upload Media</span>
-            <span className="text-[10px] text-slate-300">Image / Video Surveillance</span>
+          <div className="p-2.5 rounded-lg bg-teal-50 border border-teal-200 flex flex-col justify-between">
+            <span className="text-[10px] text-teal-700 font-bold uppercase">Step 1</span>
+            <span className="font-semibold text-slate-900 mt-1">Upload Media</span>
+            <span className="text-[10px] text-slate-600">Image / Video Surveillance</span>
           </div>
 
-          <div className="p-2.5 rounded-lg bg-slate-800/80 border border-slate-700/60 flex flex-col justify-between">
-            <span className="text-[10px] text-slate-400 font-bold uppercase">Step 2</span>
-            <span className="font-semibold text-white mt-1">YOLOv8 Detection</span>
-            <span className="text-[10px] text-slate-400">Workers, Helmets, Vests, Gloves</span>
+          <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex flex-col justify-between">
+            <span className="text-[10px] text-slate-500 font-bold uppercase">Step 2</span>
+            <span className="font-semibold text-slate-900 mt-1">YOLOv8 Detection</span>
+            <span className="text-[10px] text-slate-500">Workers, Helmets, Vests, Gloves</span>
           </div>
 
-          <div className="p-2.5 rounded-lg bg-slate-800/80 border border-slate-700/60 flex flex-col justify-between">
-            <span className="text-[10px] text-slate-400 font-bold uppercase">Step 3</span>
-            <span className="font-semibold text-white mt-1">Doc Intelligence + RAG</span>
-            <span className="text-[10px] text-slate-400">Compare Violations vs Docs</span>
+          <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex flex-col justify-between">
+            <span className="text-[10px] text-slate-500 font-bold uppercase">Step 3</span>
+            <span className="font-semibold text-slate-900 mt-1">Doc Intelligence + RAG</span>
+            <span className="text-[10px] text-slate-500">Compare Violations vs Docs</span>
           </div>
 
-          <div className="p-2.5 rounded-lg bg-slate-800/80 border border-slate-700/60 flex flex-col justify-between">
-            <span className="text-[10px] text-slate-400 font-bold uppercase">Step 4</span>
-            <span className="font-semibold text-white mt-1">Inspection Report</span>
-            <span className="text-[10px] text-slate-400">8-Section PDF / DOCX</span>
+          <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex flex-col justify-between">
+            <span className="text-[10px] text-slate-500 font-bold uppercase">Step 4</span>
+            <span className="font-semibold text-slate-900 mt-1">Inspection Report</span>
+            <span className="text-[10px] text-slate-500">8-Section PDF / DOCX</span>
           </div>
 
-          <div className="p-2.5 rounded-lg bg-slate-800/80 border border-slate-700/60 flex flex-col justify-between">
-            <span className="text-[10px] text-slate-400 font-bold uppercase">Step 5</span>
-            <span className="font-semibold text-white mt-1">Knowledge Assistant</span>
-            <span className="text-[10px] text-slate-400">Ask Safety &amp; OSHA Questions</span>
+          <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex flex-col justify-between">
+            <span className="text-[10px] text-slate-500 font-bold uppercase">Step 5</span>
+            <span className="font-semibold text-slate-900 mt-1">Knowledge Assistant</span>
+            <span className="text-[10px] text-slate-500">Ask Safety &amp; OSHA Questions</span>
           </div>
         </div>
       </div>
 
       {/* Completed Analysis Workflow Card */}
       {completedAnalysis && (
-        <div className="bg-gradient-to-r from-teal-950 via-slate-900 to-indigo-950 border border-teal-500/40 rounded-2xl p-6 text-white shadow-lg space-y-4 animate-in fade-in duration-300">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-700/80 pb-4">
+        <div className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-6 text-slate-900 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-emerald-200/80 pb-4">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-teal-500/20 border border-teal-500/40 flex items-center justify-center text-teal-400">
+              <div className="w-10 h-10 rounded-xl bg-emerald-100 border border-emerald-200 flex items-center justify-center text-emerald-700">
                 <CheckCircle2 className="w-6 h-6" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-white flex items-center gap-2">
+                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                   Complete AI Safety Inspection Report Generated
-                  <span className="px-2 py-0.5 rounded bg-teal-500/20 text-teal-300 font-mono text-xs border border-teal-500/30">
+                  <span className="px-2 py-0.5 rounded bg-white text-teal-700 font-mono text-xs border border-teal-200">
                     {completedAnalysis.reportNumber}
                   </span>
                 </h3>
-                <p className="text-xs text-slate-300 mt-0.5">
+                <p className="text-xs text-slate-600 mt-0.5">
                   YOLOv8 PPE detection completed and cross-referenced with OSHA Safety Standards via Document Intelligence RAG.
                 </p>
               </div>
@@ -296,7 +405,7 @@ export const UploadMedia: React.FC<UploadMediaProps> = ({
                 setSelectedFile(null);
                 setPreviewUrl(null);
               }}
-              className="text-xs text-slate-400 hover:text-white underline self-start sm:self-auto"
+              className="text-xs text-slate-600 hover:text-slate-900 underline self-start sm:self-auto cursor-pointer"
             >
               Analyze Another Media
             </button>
@@ -306,7 +415,7 @@ export const UploadMedia: React.FC<UploadMediaProps> = ({
             {onNavigateToInspectionReport && (
               <button
                 onClick={() => onNavigateToInspectionReport(completedAnalysis.analysisId)}
-                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-semibold text-xs shadow-md transition-all cursor-pointer"
+                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs transition-all cursor-pointer"
               >
                 <FileText className="w-4 h-4" />
                 <span>Open 8-Section AI Safety Report</span>
@@ -316,7 +425,7 @@ export const UploadMedia: React.FC<UploadMediaProps> = ({
             <a
               href={`/api/reports/${completedAnalysis.analysisId}/export/docx`}
               download={`Safety_Report_${completedAnalysis.reportNumber}.docx`}
-              className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-xs transition-colors shadow-sm"
+              className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-xs transition-colors"
             >
               <Download className="w-4 h-4" />
               <span>Download DOCX</span>
@@ -325,26 +434,26 @@ export const UploadMedia: React.FC<UploadMediaProps> = ({
             <a
               href={`/api/reports/${completedAnalysis.analysisId}/export/csv`}
               download={`Safety_Report_${completedAnalysis.reportNumber}.csv`}
-              className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-medium text-xs transition-colors"
+              className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 font-medium text-xs transition-colors"
             >
-              <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
+              <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
               <span>Export CSV</span>
             </a>
 
             <button
               onClick={() => onAnalysisComplete(completedAnalysis.analysisId)}
-              className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-medium text-xs transition-colors"
+              className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 font-medium text-xs transition-colors cursor-pointer"
             >
-              <Layers className="w-4 h-4 text-amber-400" />
+              <Layers className="w-4 h-4 text-amber-600" />
               <span>Detection Bounding Box Grid</span>
             </button>
 
             {onNavigateToKnowledgeAssistant && (
               <button
                 onClick={onNavigateToKnowledgeAssistant}
-                className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-medium text-xs transition-colors"
+                className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 font-medium text-xs transition-colors cursor-pointer"
               >
-                <BookOpen className="w-4 h-4 text-indigo-400" />
+                <BookOpen className="w-4 h-4 text-indigo-600" />
                 <span>Ask AI Knowledge Assistant</span>
               </button>
             )}
@@ -378,7 +487,13 @@ export const UploadMedia: React.FC<UploadMediaProps> = ({
             <input
               ref={fileInputRef}
               type="file"
-              accept=".jpg,.jpeg,.png,.webp,.bmp,.svg,.mp4,.avi,.mov,.mkv,.webm"
+              accept={
+                mediaMode === 'image'
+                  ? '.jpg,.jpeg,.png,.webp,.bmp,.svg'
+                  : mediaMode === 'video'
+                  ? '.mp4,.avi,.mov,.mkv,.webm'
+                  : '.jpg,.jpeg,.png,.webp,.bmp,.svg,.mp4,.avi,.mov,.mkv,.webm'
+              }
               onChange={(e) => e.target.files?.[0] && handleFileChange(e.target.files[0])}
               className="hidden"
             />
@@ -417,35 +532,185 @@ export const UploadMedia: React.FC<UploadMediaProps> = ({
 
                 {/* Media Preview Box */}
                 {previewUrl && (
-                  <div className="relative rounded-xl overflow-hidden bg-slate-950 max-h-64 flex items-center justify-center border border-slate-200">
-                    {selectedFile.type.startsWith('video/') ? (
-                      <video src={previewUrl} controls className="max-h-64 w-auto object-contain" />
-                    ) : (
-                      <img src={previewUrl} alt="Preview" className="max-h-64 w-auto object-contain" />
+                  <div className="space-y-2.5">
+                    <div className="relative rounded-xl overflow-hidden bg-slate-100 max-h-64 flex items-center justify-center border border-slate-200">
+                      {selectedFile.type.startsWith('video/') ? (
+                        <video
+                          ref={videoPreviewRef}
+                          src={previewUrl}
+                          controls
+                          onPlay={() => setIsVideoPlaying(true)}
+                          onPause={() => setIsVideoPlaying(false)}
+                          onEnded={() => setIsVideoPlaying(false)}
+                          className="max-h-64 w-auto object-contain"
+                        />
+                      ) : (
+                        <img src={previewUrl} alt="Preview" className="max-h-64 w-auto object-contain" />
+                      )}
+                    </div>
+
+                    {selectedFile.type.startsWith('video/') && (
+                      <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                        <span className="font-medium text-slate-600">
+                          Stream Playback Controls: <strong className="text-slate-900">{isVideoPlaying ? 'Running' : 'Paused'}</strong>
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              videoPreviewRef.current?.play();
+                              setIsVideoPlaying(true);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer"
+                          >
+                            <Play className="w-3 h-3" />
+                            <span>Start</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              videoPreviewRef.current?.pause();
+                              setIsVideoPlaying(false);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-semibold cursor-pointer"
+                          >
+                            <Pause className="w-3 h-3" />
+                            <span>Pause</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (videoPreviewRef.current) {
+                                videoPreviewRef.current.pause();
+                                videoPreviewRef.current.currentTime = 0;
+                              }
+                              setIsVideoPlaying(false);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold cursor-pointer"
+                          >
+                            <Square className="w-3 h-3" />
+                            <span>Stop</span>
+                          </button>
+                        </div>
+                      </div>
                     )}
                   </div>
                 )}
               </div>
+            ) : isCameraActive ? (
+              <div className="w-full space-y-3">
+                <div className="relative rounded-xl overflow-hidden bg-slate-100 border border-slate-200">
+                  <video
+                    ref={liveVideoRef}
+                    autoPlay
+                    muted
+                    playsInline
+                    className="w-full max-h-64 object-contain"
+                  />
+                  <span className="absolute top-3 left-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-red-600 text-white text-[10px] font-bold">
+                    <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
+                    LIVE CAMERA FEED
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCaptureCameraFrame}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>Capture Frame for PPE Detection</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleStopCamera}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
+                  >
+                    <VideoOff className="w-3.5 h-3.5" />
+                    <span>Stop Camera</span>
+                  </button>
+                </div>
+              </div>
             ) : (
-              <div className="space-y-4 py-8">
+              <div className="space-y-4 py-6">
                 <div className="w-16 h-16 mx-auto rounded-2xl bg-teal-50 border border-teal-200 flex items-center justify-center text-teal-600 shadow-xs">
-                  <UploadCloud className="w-8 h-8" />
+                  {mediaMode === 'video' ? (
+                    <FileVideo className="w-8 h-8" />
+                  ) : (
+                    <UploadCloud className="w-8 h-8" />
+                  )}
                 </div>
                 <div>
                   <p className="text-sm font-semibold text-slate-900">
-                    Drag and drop workplace media here
+                    {mediaMode === 'image'
+                      ? 'Drag and drop workplace image here'
+                      : mediaMode === 'video'
+                      ? 'Drag and drop CCTV or workplace video here'
+                      : 'Drag and drop workplace media here'}
                   </p>
                   <p className="text-xs text-slate-500 mt-1">
-                    Supports high-resolution JPG, PNG, WEBP, BMP, and MP4/AVI/MOV video
+                    {mediaMode === 'image'
+                      ? 'Supports high-resolution JPG, PNG, WEBP, BMP, and SVG frames'
+                      : mediaMode === 'video'
+                      ? 'Supports MP4, AVI, MOV, MKV, and WEBM video streams (up to 150MB)'
+                      : 'Supports high-resolution JPG, PNG, WEBP, BMP, and MP4/AVI/MOV video'}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-medium transition-colors cursor-pointer"
-                >
-                  Browse Local Files
-                </button>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    {mediaMode === 'image'
+                      ? 'Browse Image Files'
+                      : mediaMode === 'video'
+                      ? 'Browse Video Files'
+                      : 'Browse Local Files'}
+                  </button>
+
+                  {mediaMode === 'video' && (
+                    <button
+                      type="button"
+                      onClick={handleStartCamera}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+                    >
+                      <Video className="w-3.5 h-3.5" />
+                      <span>Connect Live Camera</span>
+                    </button>
+                  )}
+                </div>
+
+                {mediaMode !== 'video' && (
+                  <div className="pt-4 border-t border-slate-100">
+                    <p className="text-[11px] font-medium text-slate-500 mb-2">
+                      Or load an industrial test frame:
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleLoadSample('construction')}
+                        className="px-2.5 py-1.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-medium transition-colors cursor-pointer"
+                      >
+                        Crane Rigging
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleLoadSample('auto')}
+                        className="px-2.5 py-1.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-medium transition-colors cursor-pointer"
+                      >
+                        Welding Cell
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleLoadSample('warehouse')}
+                        className="px-2.5 py-1.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-medium transition-colors cursor-pointer"
+                      >
+                        Warehouse Aisle
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -584,7 +849,7 @@ export const UploadMedia: React.FC<UploadMediaProps> = ({
           </div>
 
           {/* Video Frame Sampling Rate */}
-          {selectedFile?.type.startsWith('video/') && (
+          {(mediaMode === 'video' || selectedFile?.type.startsWith('video/')) && (
             <div>
               <div className="flex justify-between text-xs font-medium text-slate-700 mb-1">
                 <span>Video Frame Extraction Rate:</span>

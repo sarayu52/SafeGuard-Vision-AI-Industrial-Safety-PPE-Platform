@@ -404,7 +404,7 @@ export const SafetyReportsAndKnowledge: React.FC<SafetyReportsAndKnowledgeProps>
                   >
                     <div>
                       {/* Image Thumbnail with Overlay */}
-                      <div className="relative h-44 bg-slate-950 overflow-hidden flex items-center justify-center">
+                      <div className={`relative h-44 overflow-hidden flex items-center justify-center ${isDark ? 'bg-slate-950' : 'bg-slate-100'}`}>
                         <img
                           src={item.processed_path || item.file_path}
                           alt={item.original_name}
@@ -413,7 +413,7 @@ export const SafetyReportsAndKnowledge: React.FC<SafetyReportsAndKnowledgeProps>
 
                         {/* Top Badges */}
                         <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
-                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-900/85 text-white backdrop-blur-xs">
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-white/95 text-slate-800 border border-slate-200 shadow-xs">
                             {isVideo ? 'VIDEO SURVEILLANCE' : 'SURVEILLANCE IMAGE'}
                           </span>
                         </div>

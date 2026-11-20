@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import {
   Film,
   Search,
-  Filter,
   Trash2,
   ExternalLink,
   ShieldCheck,
@@ -11,11 +10,16 @@ import {
   Building2,
   FileVideo,
   FileImage,
-  ArrowUpDown,
   Upload,
+  LayoutGrid,
+  List as ListIcon,
+  Eye,
+  Users,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { MediaItem } from '../types';
+import { useToast } from '../context/ToastContext';
+import { ImageLightboxModal } from '../components/ImageLightboxModal';
 
 interface MediaGalleryProps {
   onSelectReport: (analysisId: string) => void;
@@ -28,8 +32,11 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
   onNavigateToUpload,
   defaultSite,
 }) => {
+  const { showToast } = useToast();
   const [mediaItems, setMediaItems] = useState<MediaItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [viewLayout, setViewLayout] = useState<'grid' | 'list'>('grid');
+  const [lightboxMedia, setLightboxMedia] = useState<MediaItem | null>(null);
   
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -68,10 +75,11 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
     setIsDeleting(true);
     try {
       await api.deleteMedia(mediaToDelete.id);
+      showToast(`Deleted media record: ${mediaToDelete.original_name}`, 'success');
       setMediaToDelete(null);
       await loadMedia();
     } catch (err: any) {
-      alert(`Deletion failed: ${err.message}`);
+      showToast(`Deletion failed: ${err.message}`, 'error');
     } finally {
       setIsDeleting(false);
     }
@@ -166,19 +174,46 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
             </select>
           </div>
 
-          {/* Sort Order */}
-          <div className="flex items-center gap-2">
-            <span className="text-slate-500 font-medium">Sort:</span>
-            <select
-              value={sortOrder}
-              onChange={(e) => setSortOrder(e.target.value)}
-              className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium focus:outline-none"
-            >
-              <option value="newest">Newest Uploads</option>
-              <option value="oldest">Oldest Uploads</option>
-              <option value="highest_risk">Highest Risk Index</option>
-              <option value="lowest_safety">Lowest Safety Score</option>
-            </select>
+          {/* Sort Order + Grid/List Toggle */}
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2">
+              <span className="text-slate-500 font-medium">Sort:</span>
+              <select
+                value={sortOrder}
+                onChange={(e) => setSortOrder(e.target.value)}
+                className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium focus:outline-none"
+              >
+                <option value="newest">Newest Uploads</option>
+                <option value="oldest">Oldest Uploads</option>
+                <option value="highest_risk">Highest Risk Index</option>
+                <option value="lowest_safety">Lowest Safety Score</option>
+              </select>
+            </div>
+
+            <div className="inline-flex items-center p-1 bg-slate-100 rounded-lg border border-slate-200">
+              <button
+                type="button"
+                onClick={() => setViewLayout('grid')}
+                title="Grid View"
+                aria-label="Grid View"
+                className={`p-1.5 rounded-md transition-colors cursor-pointer ${
+                  viewLayout === 'grid' ? 'bg-white text-blue-600 shadow-xs' : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewLayout('list')}
+                title="List View"
+                aria-label="List View"
+                className={`p-1.5 rounded-md transition-colors cursor-pointer ${
+                  viewLayout === 'list' ? 'bg-white text-blue-600 shadow-xs' : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <ListIcon className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         </form>
       </div>
@@ -192,12 +227,120 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
           <h4 className="text-sm font-semibold text-slate-900">No Surveillance Media Found</h4>
           <p className="text-xs text-slate-500">Upload workplace camera footage to populate the database.</p>
         </div>
+      ) : viewLayout === 'list' ? (
+        <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs divide-y divide-slate-100">
+          {mediaItems.map((item) => {
+            const hasAnalysis = !!item.analysis_id;
+            const safetyScore = item.safety_score ?? 100;
+            const violations = item.confirmed_violations ?? 0;
+            const isCompliant = violations === 0;
+            const isVideo = item.media_type === 'video';
+
+            return (
+              <div
+                key={item.id}
+                className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-slate-50/70 transition-colors"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setLightboxMedia(item)}
+                    className="w-20 h-14 rounded-xl bg-slate-100 overflow-hidden border border-slate-200 shrink-0 cursor-pointer group relative"
+                  >
+                    {item.processed_path || item.file_path ? (
+                      <img
+                        src={item.processed_path || item.file_path}
+                        alt={item.original_name}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-slate-500">
+                        {isVideo ? <FileVideo className="w-5 h-5" /> : <FileImage className="w-5 h-5" />}
+                      </div>
+                    )}
+                  </button>
+
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-xs font-bold text-slate-900 truncate max-w-[260px]">
+                        {item.original_name}
+                      </h3>
+                      {hasAnalysis && (
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold border ${
+                            isCompliant
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-red-50 text-red-700 border-red-200'
+                          }`}
+                        >
+                          {isCompliant ? <ShieldCheck className="w-3 h-3" /> : <ShieldAlert className="w-3 h-3" />}
+                          {isCompliant ? 'COMPLIANT' : 'VIOLATION DETECTED'}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-2">
+                      <span>{item.site_name}</span>
+                      <span>·</span>
+                      <span>{item.industry}</span>
+                      <span>·</span>
+                      <span>{new Date(item.created_at).toLocaleString()}</span>
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  {hasAnalysis && (
+                    <div className="flex items-center gap-3 text-xs mr-2">
+                      <span className="inline-flex items-center gap-1 text-slate-600 font-medium">
+                        <Users className="w-3.5 h-3.5 text-teal-600" />
+                        {item.total_persons ?? 0} Workers
+                      </span>
+                      <span className="font-mono tabular-figures font-bold text-slate-900">
+                        {safetyScore}% Score
+                      </span>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setLightboxMedia(item)}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>Preview</span>
+                  </button>
+
+                  {item.analysis_id && (
+                    <button
+                      type="button"
+                      onClick={() => onSelectReport(item.analysis_id!)}
+                      className="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <span>View Details</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setMediaToDelete(item)}
+                    className="p-1.5 text-slate-400 hover:text-red-500 rounded hover:bg-slate-100 transition-colors cursor-pointer"
+                    title="Delete record"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
           {mediaItems.map((item) => {
             const hasAnalysis = !!item.analysis_id;
             const safetyScore = item.safety_score ?? 100;
             const violations = item.confirmed_violations ?? 0;
+            const isCompliant = violations === 0;
             const isVideo = item.media_type === 'video';
 
             return (
@@ -208,12 +351,12 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
                 <div>
                   {/* Thumbnail / Header */}
                   <div
-                    onClick={() => item.analysis_id && onSelectReport(item.analysis_id)}
-                    className="relative h-44 bg-slate-950 flex items-center justify-center cursor-pointer overflow-hidden border-b border-slate-200"
+                    onClick={() => setLightboxMedia(item)}
+                    className="relative h-44 bg-slate-100 flex items-center justify-center cursor-pointer overflow-hidden border-b border-slate-200"
                   >
-                    {item.processed_path ? (
+                    {item.processed_path || item.file_path ? (
                       <img
-                        src={item.processed_path}
+                        src={item.processed_path || item.file_path}
                         alt={item.original_name}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                       />
@@ -229,29 +372,36 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
                       {isVideo ? 'VIDEO' : 'IMAGE'}
                     </span>
 
-                    {/* Safety Score Badge */}
+                    {/* Status Badge */}
                     {hasAnalysis && (
-                      <span className={`absolute top-3 right-3 px-2 py-0.5 rounded text-[11px] font-bold backdrop-blur-xs ${
-                        safetyScore >= 85
-                          ? 'bg-emerald-500/90 text-white'
-                          : safetyScore >= 70
-                          ? 'bg-amber-500/90 text-white'
-                          : 'bg-red-500/90 text-white'
-                      }`}>
-                        {safetyScore}% Safety
+                      <span
+                        className={`absolute top-3 right-3 px-2 py-0.5 rounded text-[10px] font-bold backdrop-blur-xs ${
+                          isCompliant
+                            ? 'bg-emerald-500/95 text-white'
+                            : 'bg-red-500/95 text-white'
+                        }`}
+                      >
+                        {isCompliant ? 'COMPLIANT' : 'VIOLATION DETECTED'}
                       </span>
                     )}
                   </div>
 
                   {/* Card Content */}
                   <div className="p-4 space-y-2">
-                    <h3
-                      onClick={() => item.analysis_id && onSelectReport(item.analysis_id)}
-                      className="text-xs font-bold text-slate-900 truncate hover:text-teal-600 cursor-pointer"
-                      title={item.original_name}
-                    >
-                      {item.original_name}
-                    </h3>
+                    <div className="flex items-center justify-between gap-2">
+                      <h3
+                        onClick={() => item.analysis_id && onSelectReport(item.analysis_id)}
+                        className="text-xs font-bold text-slate-900 truncate hover:text-blue-600 cursor-pointer"
+                        title={item.original_name}
+                      >
+                        {item.original_name}
+                      </h3>
+                      {hasAnalysis && (
+                        <span className="font-mono tabular-figures text-[11px] font-bold text-slate-700 shrink-0">
+                          {safetyScore}%
+                        </span>
+                      )}
+                    </div>
 
                     <div className="flex items-center gap-2 text-[11px] text-slate-500">
                       <Building2 className="w-3.5 h-3.5 text-slate-400" />
@@ -283,21 +433,32 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
                     {new Date(item.created_at).toLocaleDateString()}
                   </span>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5">
                     <button
+                      type="button"
                       onClick={() => setMediaToDelete(item)}
-                      className="p-1.5 text-slate-400 hover:text-red-500 rounded hover:bg-slate-200 transition-colors"
+                      className="p-1.5 text-slate-400 hover:text-red-500 rounded hover:bg-slate-200 transition-colors cursor-pointer"
                       title="Delete record"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
 
+                    <button
+                      type="button"
+                      onClick={() => setLightboxMedia(item)}
+                      className="px-2 py-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-md text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer"
+                    >
+                      <Eye className="w-3 h-3" />
+                      <span>Preview</span>
+                    </button>
+
                     {item.analysis_id && (
                       <button
+                        type="button"
                         onClick={() => onSelectReport(item.analysis_id!)}
-                        className="px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded-md text-xs font-medium flex items-center gap-1 shadow-xs transition-colors"
+                        className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-md text-[11px] font-medium flex items-center gap-1 shadow-xs transition-colors cursor-pointer"
                       >
-                        <span>Report</span>
+                        <span>Details</span>
                         <ExternalLink className="w-3 h-3" />
                       </button>
                     )}
@@ -341,6 +502,12 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
           </div>
         </div>
       )}
+      {/* Lightbox Image / Detection Modal */}
+      <ImageLightboxModal
+        media={lightboxMedia}
+        onClose={() => setLightboxMedia(null)}
+        onOpenFullReport={(analysisId) => onSelectReport(analysisId)}
+      />
     </div>
   );
 };

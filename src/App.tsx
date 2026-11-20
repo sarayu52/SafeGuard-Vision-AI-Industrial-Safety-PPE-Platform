@@ -1,20 +1,17 @@
 import React, { useState, useEffect } from 'react';
+import { ShieldCheck } from 'lucide-react';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import { Login } from './pages/Login';
 import { Dashboard } from './pages/Dashboard';
 import { UploadMedia } from './pages/UploadMedia';
-import { IndividualReport } from './pages/IndividualReport';
+import { Reports } from './pages/Reports';
 import { Alerts } from './pages/Alerts';
-import { MediaGallery } from './pages/MediaGallery';
-import { Analytics } from './pages/Analytics';
-import { WorkerTrackAnalysis } from './pages/WorkerTrackAnalysis';
-import { PolicySettings } from './pages/PolicySettings';
-import { UserManagement } from './pages/UserManagement';
-import { ProfileSettings } from './pages/ProfileSettings';
 import { DocumentIntelligence } from './pages/DocumentIntelligence';
 import { AgenticWorkflows } from './pages/AgenticWorkflows';
-import { User, UserRole } from './types';
+import { AIChatbot } from './pages/AIChatbot';
+import { SettingsHub, SettingsSubTab } from './pages/SettingsHub';
+import { User } from './types';
 import { api } from './services/api';
 
 export default function App() {
@@ -45,6 +42,7 @@ export default function App() {
   const [selectedSite, setSelectedSite] = useState<string>('All');
   const [activeAlertCount, setActiveAlertCount] = useState<number>(0);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
 
   // Poll alerts count periodically
   useEffect(() => {
@@ -86,7 +84,13 @@ export default function App() {
 
   const handleNavigateToInspectionReport = (reportOrAnalysisId: string) => {
     setSelectedInspectionReportId(reportOrAnalysisId);
-    setCurrentTab('document_intelligence');
+    setCurrentTab('documents');
+  };
+
+  const handleNavigateToUpload = (mode?: 'image' | 'video') => {
+    if (mode === 'image') setCurrentTab('image_detection');
+    else if (mode === 'video') setCurrentTab('video_detection');
+    else setCurrentTab('upload');
   };
 
   // If not authenticated, render Login
@@ -94,13 +98,42 @@ export default function App() {
     return <Login onLoginSuccess={handleLoginSuccess} />;
   }
 
+  const isReportsView =
+    currentTab === 'reports' ||
+    currentTab === 'report' ||
+    currentTab === 'gallery' ||
+    currentTab === 'analytics';
+
+  const reportsSubTab =
+    currentTab === 'gallery'
+      ? 'gallery'
+      : currentTab === 'analytics'
+      ? 'analytics'
+      : 'inspection';
+
+  const isSettingsView =
+    currentTab === 'settings' ||
+    currentTab === 'policy' ||
+    currentTab === 'tracks' ||
+    currentTab === 'users' ||
+    currentTab === 'profile';
+
+  const settingsSubTab: SettingsSubTab =
+    currentTab === 'tracks'
+      ? 'tracks'
+      : currentTab === 'users'
+      ? 'users'
+      : currentTab === 'profile'
+      ? 'profile'
+      : 'policy';
+
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-slate-50 font-sans text-slate-800 antialiased">
-      {/* Left Navigation Sidebar */}
+    <div className="flex h-screen w-screen overflow-hidden bg-[#F4F6FA] font-sans text-slate-900 antialiased">
+      {/* Left Dark Navy-Blue Enterprise Sidebar */}
       <Sidebar
         currentTab={currentTab}
         onSelectTab={(tab) => {
-          if (tab === 'document_intelligence' && !selectedInspectionReportId) {
+          if ((tab === 'documents' || tab === 'document_intelligence') && !selectedInspectionReportId) {
             setSelectedInspectionReportId(null);
           }
           setCurrentTab(tab);
@@ -111,6 +144,8 @@ export default function App() {
         onLogout={handleLogout}
         isCollapsed={isSidebarCollapsed}
         onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
+        isMobileOpen={isMobileSidebarOpen}
+        onCloseMobile={() => setIsMobileSidebarOpen(false)}
       />
 
       {/* Main Content Area */}
@@ -121,88 +156,132 @@ export default function App() {
           selectedSite={selectedSite}
           onSelectSite={setSelectedSite}
           activeAlertCount={activeAlertCount}
-          onQuickUpload={() => setCurrentTab('upload')}
+          userName={currentUser.name}
+          userRole={currentUser.role}
+          onAnalyzeImage={() => handleNavigateToUpload('image')}
+          onAnalyzeVideo={() => handleNavigateToUpload('video')}
           onOpenAlerts={() => setCurrentTab('alerts')}
+          onOpenProfile={() => setCurrentTab('profile')}
+          onOpenMobileMenu={() => setIsMobileSidebarOpen(true)}
         />
 
-        {/* Scrollable Viewport */}
-        <main className="flex-1 overflow-y-auto bg-slate-100/60">
-          {currentTab === 'dashboard' && (
-            <Dashboard
-              selectedSite={selectedSite}
-              onNavigateToReport={handleNavigateToReport}
-              onNavigateToUpload={() => setCurrentTab('upload')}
-              onNavigateToAlerts={() => setCurrentTab('alerts')}
-              onNavigateToInspectionReport={handleNavigateToInspectionReport}
-              onNavigateToKnowledgeAssistant={() => setCurrentTab('document_intelligence')}
-            />
-          )}
+        {/* Scrollable Light-Gray Workspace */}
+        <main className="flex-1 overflow-y-auto bg-[#F4F6FA] flex flex-col">
+          <div className="flex-1">
+            {currentTab === 'dashboard' && (
+              <Dashboard
+                userName={currentUser.name}
+                userRole={currentUser.role}
+                selectedSite={selectedSite}
+                onNavigateToReport={handleNavigateToReport}
+                onNavigateToUpload={handleNavigateToUpload}
+                onNavigateToAlerts={() => setCurrentTab('alerts')}
+                onNavigateToDocuments={() => setCurrentTab('documents')}
+                onNavigateToReports={(subTab) => {
+                  if (subTab === 'gallery') setCurrentTab('gallery');
+                  else if (subTab === 'analytics') setCurrentTab('analytics');
+                  else setCurrentTab('reports');
+                }}
+                onNavigateToChatbot={() => setCurrentTab('chatbot')}
+              />
+            )}
 
-          {currentTab === 'upload' && (
-            <UploadMedia
-              onAnalysisComplete={handleNavigateToReport}
-              onNavigateToInspectionReport={handleNavigateToInspectionReport}
-              onNavigateToKnowledgeAssistant={() => setCurrentTab('document_intelligence')}
-              defaultSite={selectedSite}
-            />
-          )}
+            {currentTab === 'image_detection' && (
+              <UploadMedia
+                key="mode-image"
+                mediaMode="image"
+                onAnalysisComplete={handleNavigateToReport}
+                onNavigateToInspectionReport={handleNavigateToInspectionReport}
+                onNavigateToKnowledgeAssistant={() => setCurrentTab('chatbot')}
+                defaultSite={selectedSite}
+              />
+            )}
 
-          {currentTab === 'report' && (
-            <IndividualReport
-              analysisId={selectedReportId}
-              onBackToDashboard={() => setCurrentTab('dashboard')}
-              onBackToGallery={() => setCurrentTab('gallery')}
-              onNavigateToInspectionReport={handleNavigateToInspectionReport}
-            />
-          )}
+            {currentTab === 'video_detection' && (
+              <UploadMedia
+                key="mode-video"
+                mediaMode="video"
+                onAnalysisComplete={handleNavigateToReport}
+                onNavigateToInspectionReport={handleNavigateToInspectionReport}
+                onNavigateToKnowledgeAssistant={() => setCurrentTab('chatbot')}
+                defaultSite={selectedSite}
+              />
+            )}
 
-          {currentTab === 'document_intelligence' && (
-            <DocumentIntelligence
-              initialReportId={selectedInspectionReportId}
-              onNavigateToUpload={() => setCurrentTab('upload')}
-              onNavigateToAnalysisReport={handleNavigateToReport}
-            />
-          )}
+            {currentTab === 'upload' && (
+              <UploadMedia
+                key="mode-all"
+                mediaMode="all"
+                onAnalysisComplete={handleNavigateToReport}
+                onNavigateToInspectionReport={handleNavigateToInspectionReport}
+                onNavigateToKnowledgeAssistant={() => setCurrentTab('chatbot')}
+                defaultSite={selectedSite}
+              />
+            )}
 
-          {currentTab === 'agentic_workflows' && (
-            <AgenticWorkflows onNavigateToReport={handleNavigateToReport} />
-          )}
+            {isReportsView && (
+              <Reports
+                selectedAnalysisId={selectedReportId}
+                initialSubTab={reportsSubTab}
+                defaultSite={selectedSite}
+                onSelectAnalysis={handleNavigateToReport}
+                onBackToDashboard={() => setCurrentTab('dashboard')}
+                onNavigateToUpload={() => handleNavigateToUpload('image')}
+                onNavigateToInspectionReport={handleNavigateToInspectionReport}
+              />
+            )}
 
-          {currentTab === 'alerts' && (
-            <Alerts
-              onNavigateToReport={handleNavigateToReport}
-              defaultSite={selectedSite}
-            />
-          )}
+            {(currentTab === 'documents' || currentTab === 'document_intelligence') && (
+              <DocumentIntelligence
+                initialReportId={selectedInspectionReportId}
+                onNavigateToUpload={() => handleNavigateToUpload('image')}
+                onNavigateToAnalysisReport={handleNavigateToReport}
+              />
+            )}
 
-          {currentTab === 'gallery' && (
-            <MediaGallery
-              onSelectReport={handleNavigateToReport}
-              onNavigateToUpload={() => setCurrentTab('upload')}
-              defaultSite={selectedSite}
-            />
-          )}
+            {currentTab === 'chatbot' && (
+              <AIChatbot
+                onNavigateToReport={handleNavigateToReport}
+                onOpenWorkflowTrace={() => setCurrentTab('agentic_workflows')}
+                onNavigateToDocuments={() => setCurrentTab('documents')}
+              />
+            )}
 
-          {currentTab === 'analytics' && (
-            <Analytics defaultSite={selectedSite} />
-          )}
+            {currentTab === 'agentic_workflows' && (
+              <AgenticWorkflows onNavigateToReport={handleNavigateToReport} />
+            )}
 
-          {currentTab === 'tracks' && (
-            <WorkerTrackAnalysis onNavigateToReport={handleNavigateToReport} />
-          )}
+            {currentTab === 'alerts' && (
+              <Alerts
+                onNavigateToReport={handleNavigateToReport}
+                defaultSite={selectedSite}
+              />
+            )}
 
-          {currentTab === 'policy' && <PolicySettings />}
+            {isSettingsView && (
+              <SettingsHub
+                initialSubTab={settingsSubTab}
+                userName={currentUser.name}
+                userRole={currentUser.role}
+                userEmail={currentUser.email}
+                onLogout={handleLogout}
+                onNavigateToReport={handleNavigateToReport}
+              />
+            )}
+          </div>
 
-          {currentTab === 'users' && <UserManagement />}
-
-          {currentTab === 'profile' && (
-            <ProfileSettings
-              userName={currentUser.name}
-              userRole={currentUser.role}
-              userEmail={currentUser.email}
-              onLogout={handleLogout}
-            />
-          )}
+          {/* Enterprise SafeGuard.AI Footer */}
+          <footer className="mt-8 border-t border-slate-200/80 bg-white px-6 py-3.5 text-[11px] text-slate-500 flex flex-col sm:flex-row items-center justify-between gap-2 print:hidden">
+            <div className="flex items-center gap-2 font-medium text-slate-700">
+              <ShieldCheck className="w-4 h-4 text-blue-600" />
+              <span>
+                <strong>SafeGuard.AI</strong> · Multimodal Workplace Safety Intelligence Platform
+              </span>
+            </div>
+            <div className="text-slate-400 tracking-wide">
+              Monitor • Detect • Analyze • Ensure Safety
+            </div>
+          </footer>
         </main>
       </div>
     </div>
