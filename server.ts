@@ -695,10 +695,10 @@ app.get('/api/analyses/:id/report', (req, res) => {
 // ==================== ALERTS & VIOLATIONS ====================
 app.get('/api/alerts', (req, res) => {
   try {
-    const { status, severity, ppe, site } = req.query;
+    const { status, severity, ppe, site, department, search, dateFrom, dateTo, sort } = req.query;
 
     let query = `
-      SELECT al.*, m.original_name, m.site_name, m.location_code
+      SELECT al.*, m.original_name, m.site_name, m.location_code, m.department, m.industry, m.file_path, m.processed_path, m.media_type
       FROM alerts al
       JOIN media m ON al.media_id = m.id
       WHERE 1=1
@@ -706,23 +706,68 @@ app.get('/api/alerts', (req, res) => {
     const params: any[] = [];
 
     if (status && status !== 'all') {
+      const normalizedStatus =
+        status === 'Pending' ? 'Active' : status === 'Reviewed' ? 'Acknowledged' : String(status);
       query += ` AND al.status = ?`;
-      params.push(status);
+      params.push(normalizedStatus);
     }
     if (severity && severity !== 'all') {
       query += ` AND al.severity = ?`;
-      params.push(severity);
+      params.push(String(severity));
     }
     if (ppe && ppe !== 'all') {
       query += ` AND al.ppe_item = ?`;
-      params.push(ppe);
+      params.push(String(ppe));
     }
     if (site && site !== 'All') {
       query += ` AND m.site_name = ?`;
-      params.push(site);
+      params.push(String(site));
+    }
+    if (department && department !== 'all') {
+      const deptStr = String(department);
+      query += ` AND (m.department = ? OR m.location_code = ? OR m.site_name = ?)`;
+      params.push(deptStr, deptStr, deptStr);
+    }
+    if (dateFrom && String(dateFrom).trim()) {
+      query += ` AND date(al.created_at) >= date(?)`;
+      params.push(String(dateFrom).trim());
+    }
+    if (dateTo && String(dateTo).trim()) {
+      query += ` AND date(al.created_at) <= date(?)`;
+      params.push(String(dateTo).trim());
+    }
+    if (search && String(search).trim()) {
+      const term = `%${String(search).trim().toLowerCase()}%`;
+      query += ` AND (
+        lower(al.id) LIKE ?
+        OR lower(al.message) LIKE ?
+        OR lower(al.ppe_item) LIKE ?
+        OR CASE lower(al.ppe_item)
+             WHEN 'helmet' THEN 'missing helmet'
+             WHEN 'vest' THEN 'missing safety vest reflective vest'
+             WHEN 'gloves' THEN 'missing gloves'
+             WHEN 'safety_shoes' THEN 'missing safety shoes boots'
+             WHEN 'goggles' THEN 'missing goggles eye protection'
+             ELSE 'missing ' || lower(replace(al.ppe_item, '_', ' '))
+           END LIKE ?
+        OR lower(COALESCE(al.track_id, '')) LIKE ?
+        OR lower(COALESCE(al.notes, '')) LIKE ?
+        OR lower(m.site_name) LIKE ?
+        OR lower(COALESCE(m.location_code, '')) LIKE ?
+        OR lower(COALESCE(m.department, '')) LIKE ?
+        OR lower(m.original_name) LIKE ?
+      )`;
+      params.push(term, term, term, term, term, term, term, term, term, term);
     }
 
-    query += ` ORDER BY al.created_at DESC`;
+    if (sort === 'oldest') {
+      query += ` ORDER BY al.created_at ASC`;
+    } else if (sort === 'severity') {
+      query += ` ORDER BY CASE al.severity WHEN 'Critical' THEN 1 WHEN 'High' THEN 2 WHEN 'Medium' THEN 3 ELSE 4 END ASC, al.created_at DESC`;
+    } else {
+      query += ` ORDER BY al.created_at DESC`;
+    }
+
     const alerts = db.prepare(query).all(...params);
 
     const activeCount = (db.prepare(`

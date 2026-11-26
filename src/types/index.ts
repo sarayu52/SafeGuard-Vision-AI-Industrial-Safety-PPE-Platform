@@ -98,6 +98,11 @@ export interface SafetyAlert {
   notes?: string;
   original_name?: string;
   location_code?: string;
+  department?: string;
+  industry?: string;
+  file_path?: string;
+  processed_path?: string | null;
+  media_type?: 'image' | 'video';
 }
 
 export interface SafetyPolicyConfig {

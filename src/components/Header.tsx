@@ -72,6 +72,7 @@ export const Header: React.FC<HeaderProps> = ({
     agentic_workflows: 'AI Chatbot',
     reports: 'Violation Reports',
     report: 'Inspection Report',
+    violation_monitoring: 'Violation Monitoring',
     gallery: 'Image Gallery',
     analytics: 'Safety Analytics',
     alerts: 'Alerts Queue',

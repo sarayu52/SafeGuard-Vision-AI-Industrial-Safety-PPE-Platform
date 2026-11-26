@@ -12,6 +12,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ShieldCheck,
+  ShieldAlert,
   X,
 } from 'lucide-react';
 import { UserRole } from '../types';
@@ -72,10 +73,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
       matchTabs: ['reports', 'report', 'gallery', 'analytics'],
     },
     {
+      id: 'violation_monitoring',
+      label: 'Violation Monitoring',
+      icon: ShieldAlert,
+      badge: activeAlertCount,
+    },
+    {
       id: 'alerts',
       label: 'Alerts Queue',
       icon: Bell,
-      badge: activeAlertCount,
     },
     {
       id: 'settings',

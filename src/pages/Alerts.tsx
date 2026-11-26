@@ -79,12 +79,29 @@ export const Alerts: React.FC<AlertsProps> = ({ onNavigateToReport, defaultSite 
     }
   };
 
+  const hasActiveFilters =
+    statusFilter !== 'all' ||
+    severityFilter !== 'all' ||
+    ppeFilter !== 'all' ||
+    searchQuery.trim().length > 0;
+
+  const resetFilters = () => {
+    setStatusFilter('all');
+    setSeverityFilter('all');
+    setPpeFilter('all');
+    setSearchQuery('');
+  };
+
   const filteredAlerts = alerts.filter((a) => {
-    if (!searchQuery) return true;
-    const q = searchQuery.toLowerCase();
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.trim().toLowerCase();
     return (
       a.message.toLowerCase().includes(q) ||
       a.site_name.toLowerCase().includes(q) ||
+      a.ppe_item.toLowerCase().includes(q) ||
+      (a.location_code && a.location_code.toLowerCase().includes(q)) ||
+      (a.department && a.department.toLowerCase().includes(q)) ||
+      (a.notes && a.notes.toLowerCase().includes(q)) ||
       (a.track_id && a.track_id.toLowerCase().includes(q))
     );
   });
@@ -155,16 +172,27 @@ export const Alerts: React.FC<AlertsProps> = ({ onNavigateToReport, defaultSite 
           </select>
         </div>
 
-        {/* Search */}
-        <div className="relative min-w-[220px]">
-          <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-400" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search alerts, track ID, site..."
-            className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-teal-500"
-          />
+        {/* Search + Clear Filters */}
+        <div className="flex items-center gap-2">
+          <div className="relative min-w-[220px]">
+            <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search alerts, PPE, location, ID..."
+              className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-teal-500"
+            />
+          </div>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-semibold transition-colors cursor-pointer"
+            >
+              Reset
+            </button>
+          )}
         </div>
       </div>
 
@@ -173,10 +201,23 @@ export const Alerts: React.FC<AlertsProps> = ({ onNavigateToReport, defaultSite 
         {loading ? (
           <div className="p-12 text-center text-xs text-slate-500">Loading active alerts...</div>
         ) : filteredAlerts.length === 0 ? (
-          <div className="p-12 text-center space-y-2">
+          <div className="p-12 text-center space-y-2.5">
             <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto" />
             <h4 className="text-sm font-semibold text-slate-900">Zero Matching Alerts</h4>
-            <p className="text-xs text-slate-500">All workplace safety conditions in this filter range are resolved.</p>
+            <p className="text-xs text-slate-500">
+              {hasActiveFilters
+                ? 'No violation alerts match your current search or filter criteria.'
+                : 'All workplace safety conditions in this filter range are resolved.'}
+            </p>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+              >
+                Clear All Filters
+              </button>
+            )}
           </div>
         ) : (
           <div className="divide-y divide-slate-100">

@@ -169,13 +169,28 @@ export const api = {
     return res.json();
   },
 
-  // Alerts
-  async getAlerts(params?: { status?: string; severity?: string; ppe?: string; site?: string }): Promise<{ alerts: SafetyAlert[]; activeCount: number }> {
+  // Alerts & Violation Search/Filter
+  async getAlerts(params?: {
+    status?: string;
+    severity?: string;
+    ppe?: string;
+    site?: string;
+    department?: string;
+    search?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    sort?: 'newest' | 'oldest' | 'severity';
+  }): Promise<{ alerts: SafetyAlert[]; activeCount: number }> {
     const q = new URLSearchParams();
     if (params?.status) q.set('status', params.status);
     if (params?.severity) q.set('severity', params.severity);
     if (params?.ppe) q.set('ppe', params.ppe);
     if (params?.site) q.set('site', params.site);
+    if (params?.department) q.set('department', params.department);
+    if (params?.search) q.set('search', params.search);
+    if (params?.dateFrom) q.set('dateFrom', params.dateFrom);
+    if (params?.dateTo) q.set('dateTo', params.dateTo);
+    if (params?.sort) q.set('sort', params.sort);
     const res = await fetch(`/api/alerts?${q.toString()}`, {
       headers: getAuthHeaders(false),
     });

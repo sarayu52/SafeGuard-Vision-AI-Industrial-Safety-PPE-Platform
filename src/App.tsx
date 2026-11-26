@@ -7,6 +7,7 @@ import { Dashboard } from './pages/Dashboard';
 import { UploadMedia } from './pages/UploadMedia';
 import { Reports } from './pages/Reports';
 import { Alerts } from './pages/Alerts';
+import { ViolationMonitoring } from './pages/ViolationMonitoring';
 import { DocumentIntelligence } from './pages/DocumentIntelligence';
 import { AgenticWorkflows } from './pages/AgenticWorkflows';
 import { AIChatbot } from './pages/AIChatbot';
@@ -44,19 +45,20 @@ export default function App() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
 
+  const refreshAlertsCount = async () => {
+    try {
+      const res = await api.getAlerts();
+      setActiveAlertCount(res.activeCount);
+    } catch (err) {
+      // quiet error handling
+    }
+  };
+
   // Poll alerts count periodically
   useEffect(() => {
     if (!currentUser) return;
-    const fetchAlertsCount = async () => {
-      try {
-        const res = await api.getAlerts();
-        setActiveAlertCount(res.activeCount);
-      } catch (err) {
-        // quiet error handling
-      }
-    };
-    fetchAlertsCount();
-    const interval = setInterval(fetchAlertsCount, 15000);
+    refreshAlertsCount();
+    const interval = setInterval(refreshAlertsCount, 15000);
     return () => clearInterval(interval);
   }, [currentUser]);
 
@@ -249,6 +251,14 @@ export default function App() {
 
             {currentTab === 'agentic_workflows' && (
               <AgenticWorkflows onNavigateToReport={handleNavigateToReport} />
+            )}
+
+            {currentTab === 'violation_monitoring' && (
+              <ViolationMonitoring
+                onNavigateToReport={handleNavigateToReport}
+                defaultSite={selectedSite}
+                onStatusUpdated={refreshAlertsCount}
+              />
             )}
 
             {currentTab === 'alerts' && (
