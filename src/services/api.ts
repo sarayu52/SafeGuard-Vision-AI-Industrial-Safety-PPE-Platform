@@ -12,6 +12,10 @@ import {
   KnowledgeChunk,
   DocIntelligenceDashboardStats,
   CitationSource,
+  VideoProcessingStatus,
+  VideoRagResponse,
+  PersonDetection,
+  VideoFrameSummary,
 } from '../types';
 
 function getAuthHeaders(isJson = true): Record<string, string> {
@@ -125,7 +129,13 @@ export const api = {
       headers: getAuthHeaders(false),
     });
     if (!res.ok) throw new Error('Failed to fetch media list');
-    return res.json();
+    const items: MediaItem[] = await res.json();
+    const seen = new Set<string>();
+    return items.filter((item) => {
+      if (!item?.id || seen.has(item.id)) return false;
+      seen.add(item.id);
+      return true;
+    });
   },
 
   async getMediaItem(id: string): Promise<{ media: MediaItem; analysis?: any }> {
@@ -144,6 +154,126 @@ export const api = {
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.error || 'Failed to delete media');
+    }
+  },
+
+  // Dedicated Video Detection, Storage & RAG
+  uploadVideoWithProgress(
+    formData: FormData,
+    onUploadProgress?: (pct: number) => void
+  ): Promise<{ message: string; mediaId: string; analysisId?: string; status?: string }> {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/videos/upload');
+      const token = localStorage.getItem('safeguard_token') || 'admin_token_demo';
+      xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+
+      xhr.upload.onprogress = (evt) => {
+        if (evt.lengthComputable && onUploadProgress) {
+          onUploadProgress(Math.round((evt.loaded / evt.total) * 100));
+        }
+      };
+
+      xhr.onload = () => {
+        let data: any = {};
+        try {
+          data = JSON.parse(xhr.responseText || '{}');
+        } catch {}
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve(data);
+        } else {
+          reject(new Error(data.error || `Video upload failed (${xhr.status})`));
+        }
+      };
+
+      xhr.onerror = () => reject(new Error('Network error during video upload'));
+      xhr.send(formData);
+    });
+  },
+
+  async getVideoStatus(mediaId: string): Promise<VideoProcessingStatus> {
+    const res = await fetch(`/api/videos/${mediaId}/status`, {
+      headers: getAuthHeaders(false),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Failed to read video status');
+    }
+    return res.json();
+  },
+
+  async getVideos(params?: { site?: string; industry?: string; status?: string }): Promise<MediaItem[]> {
+    const q = new URLSearchParams();
+    if (params?.site) q.set('site', params.site);
+    if (params?.industry) q.set('industry', params.industry);
+    if (params?.status) q.set('status', params.status);
+    const res = await fetch(`/api/videos?${q.toString()}`, {
+      headers: getAuthHeaders(false),
+    });
+    if (!res.ok) throw new Error('Failed to load analyzed videos');
+    return res.json();
+  },
+
+  async getVideoDetails(id: string): Promise<{
+    media: MediaItem;
+    analysis: any;
+    frames: VideoFrameSummary[];
+    persons: PersonDetection[];
+    alerts: SafetyAlert[];
+  }> {
+    const res = await fetch(`/api/videos/${id}`, {
+      headers: getAuthHeaders(false),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Failed to fetch video details');
+    }
+    return res.json();
+  },
+
+  async getVideoDetections(
+    id: string,
+    params?: { timestamp?: number; frame?: number; trackId?: string; tolerance?: number }
+  ): Promise<{ analysisId: string; count: number; detections: PersonDetection[] }> {
+    const q = new URLSearchParams();
+    if (params?.timestamp !== undefined) q.set('timestamp', String(params.timestamp));
+    if (params?.frame !== undefined) q.set('frame', String(params.frame));
+    if (params?.trackId) q.set('trackId', params.trackId);
+    if (params?.tolerance !== undefined) q.set('tolerance', String(params.tolerance));
+    const res = await fetch(`/api/videos/${id}/detections?${q.toString()}`, {
+      headers: getAuthHeaders(false),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Failed to fetch timestamped detections');
+    }
+    return res.json();
+  },
+
+  async askVideoChatbot(
+    analysisOrMediaId: string,
+    payload: { question: string; compareAnalysisId?: string | null }
+  ): Promise<VideoRagResponse> {
+    const res = await fetch(`/api/videos/${analysisOrMediaId}/chat`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Video RAG query failed');
+    }
+    return res.json();
+  },
+
+  async deleteVideo(id: string): Promise<void> {
+    const res = await fetch(`/api/videos/${id}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Failed to delete video');
     }
   },
 

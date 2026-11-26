@@ -19,9 +19,13 @@ class Media(Base):
     original_name = Column(String, nullable=False)
     file_path = Column(String, nullable=False)
     processed_path = Column(String, nullable=True)
+    annotated_video_path = Column(String, nullable=True)
     mime_type = Column(String, nullable=False)
     media_type = Column(String, nullable=False) # 'image' or 'video'
     file_size = Column(Integer, nullable=False)
+    duration_sec = Column(Float, default=0.0)
+    fps = Column(Float, default=0.0)
+    total_frames = Column(Integer, default=0)
     site_name = Column(String, nullable=False)
     industry = Column(String, nullable=False)
     location_code = Column(String, nullable=True)
@@ -31,6 +35,7 @@ class Media(Base):
     created_at = Column(String, default=lambda: datetime.utcnow().isoformat())
 
     analyses = relationship("Analysis", back_populates="media", cascade="all, delete-orphan")
+    frames = relationship("VideoFrame", back_populates="media", cascade="all, delete-orphan")
 
 class Analysis(Base):
     __tablename__ = 'analyses'
@@ -45,6 +50,10 @@ class Analysis(Base):
     confirmed_violations = Column(Integer, default=0)
     unverified_checks = Column(Integer, default=0)
     duration_ms = Column(Integer, default=0)
+    frames_analyzed = Column(Integer, default=1)
+    unique_workers = Column(Integer, default=0)
+    total_observations = Column(Integer, default=0)
+    sampling_rate = Column(Float, default=1.0)
     model_name = Column(String, default='YOLOv8x-PPE')
     policy_version = Column(String, default='v2.4-Standard-OSHA')
     metadata_json = Column(Text, default='{}')
@@ -54,6 +63,8 @@ class Analysis(Base):
     media = relationship("Media", back_populates="analyses")
     detections = relationship("PersonDetection", back_populates="analysis", cascade="all, delete-orphan")
     alerts = relationship("Alert", back_populates="analysis", cascade="all, delete-orphan")
+    frames = relationship("VideoFrame", back_populates="analysis", cascade="all, delete-orphan")
+    rag_chunks = relationship("VideoRagChunk", back_populates="analysis", cascade="all, delete-orphan")
 
 class PersonDetection(Base):
     __tablename__ = 'person_detections'
@@ -68,6 +79,39 @@ class PersonDetection(Base):
     created_at = Column(String, default=lambda: datetime.utcnow().isoformat())
 
     analysis = relationship("Analysis", back_populates="detections")
+
+class VideoFrame(Base):
+    __tablename__ = 'video_frames'
+    id = Column(String, primary_key=True)
+    analysis_id = Column(String, ForeignKey('analyses.id', ondelete='CASCADE'), nullable=False)
+    media_id = Column(String, ForeignKey('media.id', ondelete='CASCADE'), nullable=False)
+    frame_number = Column(Integer, nullable=False)
+    timestamp_sec = Column(Float, nullable=False)
+    frame_image_path = Column(String, nullable=True)
+    workers_count = Column(Integer, default=0)
+    compliant_count = Column(Integer, default=0)
+    violations_count = Column(Integer, default=0)
+    summary_text = Column(Text, nullable=True)
+    detections_json = Column(Text, nullable=False)
+    created_at = Column(String, default=lambda: datetime.utcnow().isoformat())
+
+    analysis = relationship("Analysis", back_populates="frames")
+    media = relationship("Media", back_populates="frames")
+
+class VideoRagChunk(Base):
+    __tablename__ = 'video_rag_chunks'
+    id = Column(String, primary_key=True)
+    analysis_id = Column(String, ForeignKey('analyses.id', ondelete='CASCADE'), nullable=False)
+    media_id = Column(String, ForeignKey('media.id', ondelete='CASCADE'), nullable=False)
+    chunk_index = Column(Integer, nullable=False)
+    section_title = Column(String, nullable=False)
+    timestamp_range = Column(String, nullable=True)
+    content = Column(Text, nullable=False)
+    embedding_json = Column(Text, nullable=True)
+    metadata_json = Column(Text, nullable=True)
+    created_at = Column(String, default=lambda: datetime.utcnow().isoformat())
+
+    analysis = relationship("Analysis", back_populates="rag_chunks")
 
 class Alert(Base):
     __tablename__ = 'alerts'

@@ -162,9 +162,66 @@ export function initDatabase() {
       FOREIGN KEY (analysis_id) REFERENCES analyses(id) ON DELETE CASCADE,
       FOREIGN KEY (media_id) REFERENCES media(id) ON DELETE CASCADE
     );
+
+    CREATE TABLE IF NOT EXISTS video_frames (
+      id TEXT PRIMARY KEY,
+      analysis_id TEXT NOT NULL,
+      media_id TEXT NOT NULL,
+      frame_number INTEGER NOT NULL,
+      timestamp_sec REAL NOT NULL,
+      frame_image_path TEXT,
+      workers_count INTEGER NOT NULL DEFAULT 0,
+      compliant_count INTEGER NOT NULL DEFAULT 0,
+      violations_count INTEGER NOT NULL DEFAULT 0,
+      summary_text TEXT,
+      detections_json TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (analysis_id) REFERENCES analyses(id) ON DELETE CASCADE,
+      FOREIGN KEY (media_id) REFERENCES media(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS video_rag_chunks (
+      id TEXT PRIMARY KEY,
+      analysis_id TEXT NOT NULL,
+      media_id TEXT NOT NULL,
+      chunk_index INTEGER NOT NULL,
+      section_title TEXT NOT NULL,
+      timestamp_range TEXT,
+      content TEXT NOT NULL,
+      embedding_json TEXT,
+      metadata_json TEXT,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (analysis_id) REFERENCES analyses(id) ON DELETE CASCADE,
+      FOREIGN KEY (media_id) REFERENCES media(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_video_frames_analysis ON video_frames(analysis_id, frame_number);
+    CREATE INDEX IF NOT EXISTS idx_video_rag_analysis ON video_rag_chunks(analysis_id, chunk_index);
+    CREATE INDEX IF NOT EXISTS idx_person_detections_analysis ON person_detections(analysis_id, frame_number);
   `);
 
+  runSafeVideoMigrations();
   seedInitialData();
+}
+
+function ensureColumn(tableName: string, columnName: string, columnDef: string) {
+  const columns = db.prepare(`PRAGMA table_info(${tableName})`).all() as Array<{ name: string }>;
+  if (!columns.some((c) => c.name === columnName)) {
+    db.exec(`ALTER TABLE ${tableName} ADD COLUMN ${columnName} ${columnDef};`);
+  }
+}
+
+function runSafeVideoMigrations() {
+  // Additive non-destructive columns for video storage & tracking
+  ensureColumn('media', 'duration_sec', 'REAL DEFAULT 0');
+  ensureColumn('media', 'fps', 'REAL DEFAULT 0');
+  ensureColumn('media', 'total_frames', 'INTEGER DEFAULT 0');
+  ensureColumn('media', 'annotated_video_path', 'TEXT');
+
+  ensureColumn('analyses', 'frames_analyzed', 'INTEGER DEFAULT 1');
+  ensureColumn('analyses', 'unique_workers', 'INTEGER DEFAULT 0');
+  ensureColumn('analyses', 'total_observations', 'INTEGER DEFAULT 0');
+  ensureColumn('analyses', 'sampling_rate', 'REAL DEFAULT 1.0');
 }
 
 function seedInitialData() {

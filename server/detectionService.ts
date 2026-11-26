@@ -244,18 +244,21 @@ export function calculateSafetyScores(
         10;
       const weight = weights[ppeItem] !== undefined ? weights[ppeItem] : defaultItemWeight;
 
+      const check = worker.ppeChecks[ppeItem];
+      if (!check || check.status === 'unsupported') continue;
+
+      if (check.status === 'unverified') {
+        unverifiedChecks++;
+        continue;
+      }
+
       totalWeightedChecks += weight;
       totalApplicableChecks++;
-
-      const check = worker.ppeChecks[ppeItem];
-      if (!check) continue;
 
       if (check.status === 'violation') {
         confirmedViolations++;
         totalWeightedViolations += weight;
         workerHasViolation = true;
-      } else if (check.status === 'unverified') {
-        unverifiedChecks++;
       }
     }
 
@@ -313,7 +316,10 @@ async function analyzeWithGeminiVision(
   if (!apiKey) return null;
 
   try {
-    const ai = new GoogleGenAI();
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    });
     const ext = path.extname(filePath).toLowerCase();
     let mimeType = 'image/jpeg';
     if (ext === '.png') mimeType = 'image/png';
@@ -369,7 +375,7 @@ Return strictly a JSON object with this structure:
 `;
 
     const apiCall = ai.models.generateContent({
-      model: 'gemini-3.8-flash',
+      model: 'gemini-4-hydrogen',
       contents: [
         {
           role: 'user',
@@ -495,23 +501,55 @@ export async function executeMediaAnalysis(config: AnalysisConfig) {
   let workers: WorkerDetection[] = [];
   let modelName = 'YOLOv8x-PPE-Industrial-v3';
 
-  // 1. First, attempt Gemini Multimodal Vision analysis on the actual uploaded image
+  // 0. If local Flask YOLOv8 model is running and loaded, use it for real image inference
+  const flaskUrl = (process.env.FLASK_INFERENCE_URL || 'http://127.0.0.1:5000').replace(/\/$/, '');
   try {
-    const geminiWorkers = await analyzeWithGeminiVision(
-      config.filePath,
-      config.mediaType,
-      requiredPPE,
-      confThreshold,
-      width,
-      height
-    );
-
-    if (geminiWorkers && geminiWorkers.length > 0) {
-      workers = geminiWorkers;
-      modelName = 'Gemini 2.5 Flash Industrial PPE Vision';
+    const healthRes = await fetch(`${flaskUrl}/api/health`, { signal: AbortSignal.timeout(1500) });
+    if (healthRes.ok) {
+      const health = await healthRes.json();
+      if (health?.model_loaded) {
+        const detRes = await fetch(`${flaskUrl}/api/detect`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            media_path: config.filePath,
+            conf_threshold: confThreshold,
+            required_ppe: requiredPPE,
+          }),
+          signal: AbortSignal.timeout(30000),
+        });
+        if (detRes.ok) {
+          const detJson = await detRes.json();
+          if (Array.isArray(detJson.workers) && detJson.workers.length > 0) {
+            workers = detJson.workers;
+            modelName = detJson.model_name || 'YOLOv8-OpenCV-PPE';
+          }
+        }
+      }
     }
-  } catch (e) {
-    // Fall back to robust spatial heuristic analyzer
+  } catch {
+    // Flask offline; continue to Gemini multimodal vision
+  }
+
+  // 1. Attempt Gemini Multimodal Vision analysis on the actual uploaded image
+  if (workers.length === 0) {
+    try {
+      const geminiWorkers = await analyzeWithGeminiVision(
+        config.filePath,
+        config.mediaType,
+        requiredPPE,
+        confThreshold,
+        width,
+        height
+      );
+
+      if (geminiWorkers && geminiWorkers.length > 0) {
+        workers = geminiWorkers;
+        modelName = 'Gemini-4-Hydrogen Industrial PPE Vision';
+      }
+    } catch (e) {
+      // Fall back to existing spatial analyzer for images
+    }
   }
 
   // 2. Fallback: Intelligent Industrial CV Spatial Detection Engine

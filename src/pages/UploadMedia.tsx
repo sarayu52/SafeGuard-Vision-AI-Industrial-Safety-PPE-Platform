@@ -25,8 +25,14 @@ import {
   FileText,
   ChevronRight,
   ShieldAlert,
+  Trash2,
+  Clock,
+  Users,
+  Eye,
+  Film,
 } from 'lucide-react';
 import { api } from '../services/api';
+import { MediaItem, VideoProcessingStatus } from '../types';
 import { useToast } from '../context/ToastContext';
 import liveDetectionPhoto from '../assets/images/workplace_live_detection_1795015114701.jpg';
 import compliantWorkerPhoto from '../assets/images/workplace_compliant_worker_1795015098072.jpg';
@@ -57,14 +63,42 @@ export const UploadMedia: React.FC<UploadMediaProps> = ({
   const streamRef = useRef<MediaStream | null>(null);
   const [isVideoPlaying, setIsVideoPlaying] = useState(false);
   const [isCameraActive, setIsCameraActive] = useState(false);
+  const [videoMetaInfo, setVideoMetaInfo] = useState<{ duration: number; width: number; height: number } | null>(null);
+  const [videoHistory, setVideoHistory] = useState<MediaItem[]>([]);
+  const [loadingVideos, setLoadingVideos] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [liveVideoStatus, setLiveVideoStatus] = useState<VideoProcessingStatus | null>(null);
+  const pollIntervalRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((t) => t.stop());
       }
+      if (pollIntervalRef.current) {
+        window.clearInterval(pollIntervalRef.current);
+      }
     };
   }, []);
+
+  const loadVideoHistory = async () => {
+    if (mediaMode !== 'video') return;
+    setLoadingVideos(true);
+    try {
+      const list = await api.getVideos({
+        site: defaultSite && defaultSite !== 'All' ? defaultSite : undefined,
+      });
+      setVideoHistory(list || []);
+    } catch {
+      // quiet
+    } finally {
+      setLoadingVideos(false);
+    }
+  };
+
+  useEffect(() => {
+    loadVideoHistory();
+  }, [mediaMode, defaultSite]);
 
   // Form Configuration
   const [siteName, setSiteName] = useState(defaultSite === 'All' ? 'Apex Construction Site B' : (defaultSite || 'Apex Construction Site B'));
@@ -97,6 +131,9 @@ export const UploadMedia: React.FC<UploadMediaProps> = ({
     result?: any;
   } | null>(null);
 
+  const isSelectedVideo = (file: File | null) =>
+    Boolean(file && (file.type.startsWith('video/') || /\.(mp4|avi|mov|mkv|webm)$/i.test(file.name)));
+
   const handleFileChange = (file: File) => {
     const validExtensions =
       mediaMode === 'image'
@@ -115,17 +152,23 @@ export const UploadMedia: React.FC<UploadMediaProps> = ({
       return;
     }
 
-    if (file.size > 150 * 1024 * 1024) {
-      setErrorMessage('File size exceeds the 150MB policy upload limit.');
+    if (file.size > 200 * 1024 * 1024) {
+      setErrorMessage('File size exceeds the 200MB policy upload limit.');
       return;
     }
 
     setErrorMessage(null);
     setSelectedFile(file);
     setCompletedAnalysis(null);
+    setVideoMetaInfo(null);
+    setLiveVideoStatus(null);
 
     // Create preview
-    if (file.type.startsWith('image/') || file.type.startsWith('video/')) {
+    if (
+      file.type.startsWith('image/') ||
+      file.type.startsWith('video/') ||
+      /\.(mp4|avi|mov|mkv|webm|jpe?g|png|webp|bmp|svg)$/i.test(file.name)
+    ) {
       const url = URL.createObjectURL(file);
       setPreviewUrl(url);
       setIsVideoPlaying(false);
@@ -252,29 +295,109 @@ export const UploadMedia: React.FC<UploadMediaProps> = ({
       return;
     }
 
+    if (pollIntervalRef.current) {
+      window.clearInterval(pollIntervalRef.current);
+      pollIntervalRef.current = null;
+    }
+
     setIsUploading(true);
     setErrorMessage(null);
     setCompletedAnalysis(null);
+    setLiveVideoStatus(null);
+    setUploadProgress(5);
+
+    const activePPE = Object.entries(requiredPPE)
+      .filter(([_, enabled]) => enabled)
+      .map(([name]) => name);
+
+    const formData = new FormData();
+    formData.append('mediaFile', selectedFile);
+    formData.append('siteName', siteName);
+    formData.append('industry', industry);
+    formData.append('locationCode', locationCode);
+    formData.append('department', department);
+    formData.append('notes', notes);
+    formData.append('requiredPPE', activePPE.join(','));
+    formData.append('confidenceThreshold', confidenceThreshold.toString());
+    formData.append('samplingRate', samplingRate.toString());
+    formData.append('autoAnalyze', 'true');
+
+    if (isSelectedVideo(selectedFile)) {
+      formData.append('async', 'true');
+      setCurrentStep('Uploading video stream to SafeGuard.AI server...');
+      try {
+        const uploadRes = await api.uploadVideoWithProgress(formData, (pct) => {
+          setUploadProgress(Math.max(5, Math.min(25, Math.round(pct * 0.25))));
+          setCurrentStep(`Uploading video file (${pct}%)...`);
+        });
+
+        const mediaId = uploadRes.mediaId;
+        setUploadProgress(28);
+        setCurrentStep('Video uploaded. Extracting frames & running real AI PPE detection...');
+
+        const pollOnce = async () => {
+          try {
+            const st = await api.getVideoStatus(mediaId);
+            setLiveVideoStatus(st);
+            const scaledProgress = Math.max(28, Math.min(99, st.progress || 28));
+            setUploadProgress(st.status === 'completed' ? 100 : scaledProgress);
+            setCurrentStep(st.message || 'Processing video frames...');
+
+            if (st.status === 'completed') {
+              if (pollIntervalRef.current) {
+                window.clearInterval(pollIntervalRef.current);
+                pollIntervalRef.current = null;
+              }
+              const targetAnalysisId = st.analysisId || mediaId;
+              setIsUploading(false);
+              setCompletedAnalysis({
+                analysisId: targetAnalysisId,
+                mediaId,
+                reportNumber: `RPT-${new Date().getFullYear()}-${(targetAnalysisId || 'VID').slice(-5).toUpperCase()}`,
+              });
+              loadVideoHistory();
+              showToast('Video PPE analysis complete! Opening Video Analysis Report...', 'success');
+              if (targetAnalysisId && onAnalysisComplete) {
+                setTimeout(() => onAnalysisComplete(targetAnalysisId), 600);
+              }
+            } else if (st.status === 'failed') {
+              if (pollIntervalRef.current) {
+                window.clearInterval(pollIntervalRef.current);
+                pollIntervalRef.current = null;
+              }
+              const errMsg = st.error || st.message || 'Video inference failed. No synthetic detections were generated.';
+              setIsUploading(false);
+              setErrorMessage(errMsg);
+              loadVideoHistory();
+              showToast(errMsg, 'error');
+            }
+          } catch (pollErr: any) {
+            if (pollIntervalRef.current) {
+              window.clearInterval(pollIntervalRef.current);
+              pollIntervalRef.current = null;
+            }
+            const errMsg = pollErr?.message || 'Lost connection while polling video analysis progress.';
+            setIsUploading(false);
+            setErrorMessage(errMsg);
+          }
+        };
+
+        await pollOnce();
+        pollIntervalRef.current = window.setInterval(pollOnce, 1000);
+      } catch (err: any) {
+        const msg = err.message || 'Video upload failed. Check server diagnostics.';
+        setErrorMessage(msg);
+        showToast(msg, 'error');
+        setIsUploading(false);
+      }
+      return;
+    }
+
+    // Standard Image Upload & Inference Flow (preserved intact)
     setUploadProgress(15);
     setCurrentStep('Stage 1: Uploading workplace surveillance media & validating resolution...');
 
     try {
-      const activePPE = Object.entries(requiredPPE)
-        .filter(([_, enabled]) => enabled)
-        .map(([name]) => name);
-
-      const formData = new FormData();
-      formData.append('mediaFile', selectedFile);
-      formData.append('siteName', siteName);
-      formData.append('industry', industry);
-      formData.append('locationCode', locationCode);
-      formData.append('department', department);
-      formData.append('notes', notes);
-      formData.append('requiredPPE', activePPE.join(','));
-      formData.append('confidenceThreshold', confidenceThreshold.toString());
-      formData.append('samplingRate', samplingRate.toString());
-      formData.append('autoAnalyze', 'true');
-
       setUploadProgress(40);
       setCurrentStep('Stage 2: YOLOv8 PPE detection — evaluating workers, helmets, vests, gloves & boots...');
 
@@ -297,11 +420,10 @@ export const UploadMedia: React.FC<UploadMediaProps> = ({
       setCompletedAnalysis({
         analysisId: targetAnalysisId,
         mediaId: res.mediaId,
-        reportNumber: `RPT-2026-${(targetAnalysisId || 'NEW').slice(-5).toUpperCase()}`,
+        reportNumber: `RPT-${new Date().getFullYear()}-${(targetAnalysisId || 'NEW').slice(-5).toUpperCase()}`,
         result: res.analysisResult,
       });
 
-      // Automatic navigation to individual image analysis and report page
       showToast('YOLOv8 safety analysis complete! Opening inspection report...', 'success');
       if (targetAnalysisId && onAnalysisComplete) {
         setTimeout(() => {
@@ -313,6 +435,17 @@ export const UploadMedia: React.FC<UploadMediaProps> = ({
       setErrorMessage(msg);
       showToast(msg, 'error');
       setIsUploading(false);
+    }
+  };
+
+  const handleDeleteVideo = async (videoId: string) => {
+    try {
+      await api.deleteVideo(videoId);
+      setConfirmDeleteId(null);
+      setVideoHistory((prev) => prev.filter((v) => v.id !== videoId));
+      showToast('Video and its frame detections deleted.', 'success');
+    } catch (err: any) {
+      showToast(err.message || 'Failed to delete video', 'error');
     }
   };
 
@@ -423,6 +556,24 @@ export const UploadMedia: React.FC<UploadMediaProps> = ({
             )}
 
             <a
+              href={`/api/reports/${completedAnalysis.analysisId}/export/pdf`}
+              download={`Safety_Report_${completedAnalysis.reportNumber}.pdf`}
+              className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-medium text-xs transition-colors"
+            >
+              <Download className="w-4 h-4" />
+              <span>Download PDF</span>
+            </a>
+
+            <a
+              href={`/api/reports/${completedAnalysis.analysisId}/export/excel`}
+              download={`Safety_Report_${completedAnalysis.reportNumber}.xlsx`}
+              className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-xs transition-colors"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              <span>Export Excel</span>
+            </a>
+
+            <a
               href={`/api/reports/${completedAnalysis.analysisId}/export/docx`}
               download={`Safety_Report_${completedAnalysis.reportNumber}.docx`}
               className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-xs transition-colors"
@@ -503,7 +654,7 @@ export const UploadMedia: React.FC<UploadMediaProps> = ({
                 <div className="flex items-center justify-between p-3 bg-slate-50 border border-slate-200 rounded-xl">
                   <div className="flex items-center gap-3 text-left">
                     <div className="w-10 h-10 rounded-lg bg-teal-600 text-white flex items-center justify-center">
-                      {selectedFile.type.startsWith('video/') ? (
+                      {isSelectedVideo(selectedFile) ? (
                         <FileVideo className="w-5 h-5" />
                       ) : (
                         <FileImage className="w-5 h-5" />
@@ -515,6 +666,9 @@ export const UploadMedia: React.FC<UploadMediaProps> = ({
                       </p>
                       <p className="text-[11px] text-slate-500">
                         {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB · {selectedFile.type || 'Media Asset'}
+                        {videoMetaInfo
+                          ? ` · ${videoMetaInfo.duration.toFixed(1)}s (${videoMetaInfo.width}×${videoMetaInfo.height})`
+                          : ''}
                       </p>
                     </div>
                   </div>
@@ -523,6 +677,7 @@ export const UploadMedia: React.FC<UploadMediaProps> = ({
                     onClick={() => {
                       setSelectedFile(null);
                       setPreviewUrl(null);
+                      setVideoMetaInfo(null);
                     }}
                     className="p-1.5 text-slate-400 hover:text-red-500 rounded-lg hover:bg-slate-200 transition-colors"
                   >
@@ -533,23 +688,33 @@ export const UploadMedia: React.FC<UploadMediaProps> = ({
                 {/* Media Preview Box */}
                 {previewUrl && (
                   <div className="space-y-2.5">
-                    <div className="relative rounded-xl overflow-hidden bg-slate-100 max-h-64 flex items-center justify-center border border-slate-200">
-                      {selectedFile.type.startsWith('video/') ? (
+                    <div className="relative rounded-xl overflow-hidden bg-slate-100 max-h-72 flex items-center justify-center border border-slate-200">
+                      {isSelectedVideo(selectedFile) ? (
                         <video
                           ref={videoPreviewRef}
                           src={previewUrl}
                           controls
+                          onLoadedMetadata={(e) => {
+                            const v = e.currentTarget;
+                            if (v.duration && isFinite(v.duration)) {
+                              setVideoMetaInfo({
+                                duration: v.duration,
+                                width: v.videoWidth || 0,
+                                height: v.videoHeight || 0,
+                              });
+                            }
+                          }}
                           onPlay={() => setIsVideoPlaying(true)}
                           onPause={() => setIsVideoPlaying(false)}
                           onEnded={() => setIsVideoPlaying(false)}
-                          className="max-h-64 w-auto object-contain"
+                          className="max-h-72 w-auto object-contain"
                         />
                       ) : (
                         <img src={previewUrl} alt="Preview" className="max-h-64 w-auto object-contain" />
                       )}
                     </div>
 
-                    {selectedFile.type.startsWith('video/') && (
+                    {isSelectedVideo(selectedFile) && (
                       <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs">
                         <span className="font-medium text-slate-600">
                           Stream Playback Controls: <strong className="text-slate-900">{isVideoPlaying ? 'Running' : 'Paused'}</strong>
@@ -652,8 +817,8 @@ export const UploadMedia: React.FC<UploadMediaProps> = ({
                     {mediaMode === 'image'
                       ? 'Supports high-resolution JPG, PNG, WEBP, BMP, and SVG frames'
                       : mediaMode === 'video'
-                      ? 'Supports MP4, AVI, MOV, MKV, and WEBM video streams (up to 150MB)'
-                      : 'Supports high-resolution JPG, PNG, WEBP, BMP, and MP4/AVI/MOV video'}
+                      ? 'Supports MP4, AVI, MOV, MKV, and WEBM video streams (up to 200MB)'
+                      : 'Supports high-resolution JPG, PNG, WEBP, BMP, and MP4/AVI/MOV/MKV video'}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-2">
@@ -718,12 +883,12 @@ export const UploadMedia: React.FC<UploadMediaProps> = ({
           {/* Progress / Running state */}
           {isUploading && (
             <div className="p-4 bg-white border border-teal-200 rounded-xl space-y-3 shadow-xs">
-              <div className="flex items-center justify-between text-xs font-medium">
+              <div className="flex items-center justify-between text-xs font-medium gap-2">
                 <span className="text-teal-900 flex items-center gap-2">
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin text-teal-600" />
-                  {currentStep}
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin text-teal-600 shrink-0" />
+                  <span>{currentStep}</span>
                 </span>
-                <span className="text-teal-700 font-bold">{uploadProgress}%</span>
+                <span className="text-teal-700 font-bold shrink-0">{uploadProgress}%</span>
               </div>
               <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
                 <div
@@ -731,6 +896,18 @@ export const UploadMedia: React.FC<UploadMediaProps> = ({
                   style={{ width: `${uploadProgress}%` }}
                 />
               </div>
+              {liveVideoStatus && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 pt-1">
+                  <span>
+                    Stage: <strong className="text-slate-900 uppercase font-mono">{liveVideoStatus.stage.replace(/_/g, ' ')}</strong>
+                  </span>
+                  {liveVideoStatus.totalFramesToProcess > 0 && (
+                    <span className="font-mono font-semibold text-teal-700">
+                      Frames Analyzed: {liveVideoStatus.framesProcessed} / {liveVideoStatus.totalFramesToProcess}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -849,7 +1026,7 @@ export const UploadMedia: React.FC<UploadMediaProps> = ({
           </div>
 
           {/* Video Frame Sampling Rate */}
-          {(mediaMode === 'video' || selectedFile?.type.startsWith('video/')) && (
+          {(mediaMode === 'video' || isSelectedVideo(selectedFile)) && (
             <div>
               <div className="flex justify-between text-xs font-medium text-slate-700 mb-1">
                 <span>Video Frame Extraction Rate:</span>
@@ -889,16 +1066,187 @@ export const UploadMedia: React.FC<UploadMediaProps> = ({
             className="w-full py-2.5 px-4 bg-teal-600 hover:bg-teal-500 text-white rounded-lg text-xs font-semibold tracking-wide transition-colors flex items-center justify-center gap-2 shadow-sm disabled:opacity-50 cursor-pointer"
           >
             {isUploading ? (
-              <span>Running Inference Pipeline...</span>
+              <span>{isSelectedVideo(selectedFile) ? 'Processing Video Frames...' : 'Running Inference Pipeline...'}</span>
             ) : (
               <>
-                <span>Upload &amp; Run YOLOv8 Analysis</span>
+                <span>
+                  {isSelectedVideo(selectedFile)
+                    ? 'Upload & Analyze Video Frames'
+                    : 'Upload & Run YOLOv8 Analysis'}
+                </span>
                 <ArrowRight className="w-4 h-4" />
               </>
             )}
           </button>
         </div>
       </div>
+
+      {/* Previously Analyzed Videos History (visible on Video Detection page) */}
+      {mediaMode === 'video' && (
+        <section className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <Film className="w-4 h-4 text-blue-600" />
+                Previously Analyzed Videos
+                <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[11px]">
+                  {videoHistory.length}
+                </span>
+              </h3>
+              <p className="text-xs text-slate-500">
+                Uploaded workplace surveillance streams, frame-level worker counts, and RAG-indexed reports
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={loadVideoHistory}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingVideos ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </button>
+          </div>
+
+          {videoHistory.length === 0 ? (
+            <div className="py-10 text-center space-y-2 text-xs text-slate-500">
+              <FileVideo className="w-8 h-8 text-slate-300 mx-auto" />
+              <p className="font-semibold text-slate-700">No videos analyzed yet</p>
+              <p>Upload an MP4, AVI, MOV, MKV, or WEBM clip above to extract frames and run real PPE detection.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {videoHistory.map((vid) => {
+                const violations = vid.confirmed_violations ?? 0;
+                const score = Math.round(vid.safety_score ?? 0);
+                const isFailed = vid.status === 'failed';
+                const isProcessing = vid.status === 'processing';
+
+                return (
+                  <article
+                    key={vid.id}
+                    className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-xs flex flex-col justify-between"
+                  >
+                    <div className="relative aspect-video bg-slate-100 border-b border-slate-100 overflow-hidden">
+                      {vid.processed_path ? (
+                        <img
+                          src={vid.processed_path}
+                          alt={vid.original_name}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 gap-1">
+                          <FileVideo className="w-8 h-8" />
+                          <span className="text-[11px] font-medium uppercase">{vid.status}</span>
+                        </div>
+                      )}
+
+                      <span
+                        className={`absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${
+                          isFailed
+                            ? 'bg-red-600 text-white'
+                            : isProcessing
+                            ? 'bg-amber-500 text-white'
+                            : violations > 0
+                            ? 'bg-red-600 text-white'
+                            : 'bg-emerald-600 text-white'
+                        }`}
+                      >
+                        {isFailed
+                          ? 'Failed'
+                          : isProcessing
+                          ? 'Processing'
+                          : violations > 0
+                          ? `${violations} Violation${violations === 1 ? '' : 's'}`
+                          : 'Compliant'}
+                      </span>
+
+                      {vid.duration_sec !== undefined && vid.duration_sec > 0 && (
+                        <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-slate-900/80 text-white font-mono text-[10px] font-semibold inline-flex items-center gap-1">
+                          <Clock className="w-3 h-3" />
+                          {Number(vid.duration_sec).toFixed(1)}s
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="p-3.5 space-y-2.5 flex-1 flex flex-col justify-between">
+                      <div>
+                        <p title={vid.original_name} className="text-xs font-bold text-slate-900 truncate">
+                          {vid.original_name}
+                        </p>
+                        <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                          {vid.site_name} · {new Date(vid.created_at).toLocaleString()}
+                        </p>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-1.5 text-center bg-slate-50 rounded-lg p-2 border border-slate-100 text-[10px]">
+                        <div>
+                          <span className="text-slate-500 block">Frames</span>
+                          <strong className="font-mono text-slate-900">{vid.frames_analyzed ?? 0}</strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 block">Workers</span>
+                          <strong className="font-mono text-slate-900">{vid.unique_workers ?? vid.total_persons ?? 0}</strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 block">Safety</span>
+                          <strong className={`font-mono ${isFailed ? 'text-red-600' : score >= 85 ? 'text-emerald-700' : 'text-red-600'}`}>
+                            {isFailed ? 'Err' : `${score}%`}
+                          </strong>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
+                        {vid.analysis_id && !isFailed ? (
+                          <button
+                            type="button"
+                            onClick={() => onAnalysisComplete(vid.analysis_id!)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-[11px] cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>View Video Report</span>
+                          </button>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">
+                            {isProcessing ? 'Analyzing...' : 'No report generated'}
+                          </span>
+                        )}
+
+                        {confirmDeleteId === vid.id ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteVideo(vid.id)}
+                              className="px-2 py-1 rounded bg-red-600 hover:bg-red-700 text-white text-[10px] font-bold cursor-pointer"
+                            >
+                              Confirm
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="px-2 py-1 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(vid.id)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                            title="Delete video and analysis"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 };

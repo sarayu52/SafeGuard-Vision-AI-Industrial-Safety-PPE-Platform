@@ -20,6 +20,9 @@ import {
   XCircle,
   Video,
   Calendar,
+  Trash2,
+  Clock,
+  Film,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -170,6 +173,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   // Side-by-side analyzed images filter tab
   const [imageFilter, setImageFilter] = useState<'all' | 'compliant' | 'violations'>('all');
+  const [confirmDeleteVideoId, setConfirmDeleteVideoId] = useState<string | null>(null);
 
   // Lightbox state
   const [lightboxData, setLightboxData] = useState<{
@@ -299,6 +303,18 @@ export const Dashboard: React.FC<DashboardProps> = ({
     }
   };
 
+  const handleDeleteDashboardVideo = async (videoId: string) => {
+    try {
+      await api.deleteVideo(videoId);
+      setConfirmDeleteVideoId(null);
+      setMediaList((prev) => prev.filter((m) => m.id !== videoId));
+      showToast('Analyzed video deleted from database.', 'success');
+      loadDashboardData();
+    } catch (err: any) {
+      showToast(err.message || 'Failed to delete video', 'error');
+    }
+  };
+
   // Helper to extract real PPE labels + average confidence from actual model detections
   const summarizeDetections = (rep: AnalysisReport | null) => {
     if (!rep || !rep.persons || rep.persons.length === 0) {
@@ -417,6 +433,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     if (imageFilter === 'violations') return (m.confirmed_violations ?? 0) > 0;
     return true;
   });
+  const analyzedVideosList = mediaList.filter((m) => m.media_type === 'video');
 
   if (loading && !kpis) {
     return (
@@ -1042,10 +1059,19 @@ export const Dashboard: React.FC<DashboardProps> = ({
               </span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => onNavigateToReports?.('analytics')}
-              className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-200 text-xs font-semibold text-slate-800 transition-colors cursor-pointer"
+            <a
+              href={
+                latestAnalysisId
+                  ? `/api/reports/${latestAnalysisId}/export/pdf`
+                  : '/api/reports/summary/export/pdf'
+              }
+              download={
+                latestAnalysisId
+                  ? `SafeGuard_Safety_Summary_${latestAnalysisId}.pdf`
+                  : 'SafeGuard_Safety_Summary.pdf'
+              }
+              onClick={() => showToast('Downloading PDF safety summary...', 'success')}
+              className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-200 text-xs font-semibold text-slate-800 transition-colors"
             >
               <span className="flex items-center gap-2.5">
                 <Printer className="w-4 h-4 text-slate-500" />
@@ -1054,10 +1080,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <span className="w-7 h-7 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
                 <Download className="w-3.5 h-3.5" />
               </span>
-            </button>
+            </a>
           </div>
 
-          <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px]">
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 text-[11px]">
             <button
               type="button"
               onClick={() => onNavigateToReports?.('gallery')}
@@ -1065,16 +1091,33 @@ export const Dashboard: React.FC<DashboardProps> = ({
             >
               Open Media Gallery &rarr;
             </button>
-            {latestAnalysisId && (
+            <div className="flex items-center gap-3">
               <a
-                href={`/api/reports/${latestAnalysisId}/export/csv`}
-                download={`SafeGuard_Analytics_${latestAnalysisId}.csv`}
+                href={
+                  latestAnalysisId
+                    ? `/api/reports/${latestAnalysisId}/export/excel`
+                    : '/api/reports/summary/export/excel'
+                }
+                download={
+                  latestAnalysisId
+                    ? `SafeGuard_Report_${latestAnalysisId}.xlsx`
+                    : 'SafeGuard_Report.xlsx'
+                }
                 className="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:underline"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5" />
-                <span>Export CSV</span>
+                <span>Excel</span>
               </a>
-            )}
+              {latestAnalysisId && (
+                <a
+                  href={`/api/reports/${latestAnalysisId}/export/csv`}
+                  download={`SafeGuard_Analytics_${latestAnalysisId}.csv`}
+                  className="inline-flex items-center gap-1 font-semibold text-slate-600 hover:underline"
+                >
+                  <span>CSV</span>
+                </a>
+              )}
+            </div>
           </div>
         </section>
       </div>
@@ -1376,6 +1419,158 @@ export const Dashboard: React.FC<DashboardProps> = ({
                           >
                             <span>Report</span>
                             <ArrowUpRight className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Recent Analyzed Videos — Connected to Backend Video Detection Records */}
+      <section
+        aria-label="Recent Analyzed Videos"
+        className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <Film className="w-4 h-4 text-blue-600" />
+              Recent Analyzed Videos
+              <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-mono text-[11px] font-semibold">
+                {analyzedVideosList.length}
+              </span>
+            </h2>
+            <p className="text-xs text-slate-500">
+              Frame-by-frame CCTV &amp; industrial video PPE inspections with tracked workers and RAG chat
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onNavigateToUpload('video')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer self-start sm:self-auto"
+          >
+            <FileVideo className="w-3.5 h-3.5" />
+            <span>Analyze New Video</span>
+          </button>
+        </div>
+
+        {analyzedVideosList.length === 0 ? (
+          <div className="py-8 text-center rounded-xl border border-dashed border-slate-200 bg-slate-50/60">
+            <FileVideo className="w-8 h-8 text-slate-400 mx-auto mb-2" />
+            <p className="text-xs font-semibold text-slate-700">No analyzed videos yet.</p>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Upload an MP4, AVI, MOV, MKV, or WEBM clip to run frame-by-frame worker tracking &amp; PPE detection.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {analyzedVideosList.slice(0, 6).map((vid) => {
+              const violations = vid.confirmed_violations ?? 0;
+              const score = Math.round(vid.safety_score ?? 0);
+              const isFailed = vid.status === 'failed';
+              const isProcessing = vid.status === 'processing';
+
+              return (
+                <article
+                  key={vid.id}
+                  className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-xs hover:shadow-md transition-all flex flex-col justify-between"
+                >
+                  <div className="relative aspect-[16/10] bg-slate-100 overflow-hidden border-b border-slate-100">
+                    {vid.processed_path ? (
+                      <img
+                        src={vid.processed_path}
+                        alt={vid.original_name}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 gap-1">
+                        <FileVideo className="w-8 h-8" />
+                        <span className="text-[11px] font-semibold uppercase">{vid.status}</span>
+                      </div>
+                    )}
+                    <span
+                      className={`absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md text-[10px] font-bold shadow-xs uppercase ${
+                        isFailed
+                          ? 'bg-red-600 text-white'
+                          : isProcessing
+                          ? 'bg-amber-500 text-white'
+                          : violations === 0
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-red-600 text-white'
+                      }`}
+                    >
+                      {isFailed
+                        ? 'FAILED'
+                        : isProcessing
+                        ? 'PROCESSING'
+                        : violations === 0
+                        ? 'COMPLIANT'
+                        : `${violations} VIOLATION${violations === 1 ? '' : 'S'}`}
+                    </span>
+                    {vid.duration_sec !== undefined && vid.duration_sec > 0 && (
+                      <span className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded bg-slate-900/80 text-white font-mono text-[10px] font-bold inline-flex items-center gap-1">
+                        <Clock className="w-3 h-3" />
+                        {Number(vid.duration_sec).toFixed(1)}s
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="p-3.5 space-y-2.5 flex-1 flex flex-col justify-between">
+                    <div>
+                      <p title={vid.original_name} className="text-xs font-bold text-slate-900 truncate">
+                        {vid.original_name}
+                      </p>
+                      <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                        {vid.site_name} · {vid.frames_analyzed ?? 0} frames · {vid.unique_workers ?? vid.total_persons ?? 0} workers
+                      </p>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px]">
+                      <span className="font-mono font-bold text-slate-700">
+                        {isFailed ? 'Inference Error' : `${score}% Safety`}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        {vid.analysis_id && !isFailed && (
+                          <button
+                            type="button"
+                            onClick={() => onNavigateToReport(vid.analysis_id!)}
+                            className="inline-flex items-center gap-0.5 text-blue-600 hover:text-blue-700 font-semibold cursor-pointer"
+                          >
+                            <span>Open Video Report</span>
+                            <ArrowUpRight className="w-3 h-3" />
+                          </button>
+                        )}
+                        {confirmDeleteVideoId === vid.id ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteDashboardVideo(vid.id)}
+                              className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px] font-bold cursor-pointer"
+                            >
+                              Confirm
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteVideoId(null)}
+                              className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteVideoId(vid.id)}
+                            className="p-1 rounded text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                            title="Delete analyzed video"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         )}
                       </div>

@@ -30,6 +30,60 @@ export interface MediaItem {
   risk_level?: 'Low' | 'Medium' | 'High' | 'Critical';
   confirmed_violations?: number;
   total_persons?: number;
+  duration_sec?: number;
+  fps?: number;
+  total_frames?: number;
+  annotated_video_path?: string | null;
+  frames_analyzed?: number;
+  unique_workers?: number;
+  total_observations?: number;
+  sampling_rate?: number;
+  model_name?: string;
+  completed_at?: string;
+  analysis_status?: string;
+}
+
+export interface VideoFrameSummary {
+  id: string;
+  frameNumber: number;
+  timestampSec: number;
+  frameImagePath: string | null;
+  workersCount: number;
+  compliantCount: number;
+  violationsCount: number;
+  summaryText: string;
+  detections?: any[];
+}
+
+export interface VideoProcessingStatus {
+  mediaId: string;
+  analysisId?: string | null;
+  status: 'pending' | 'processing' | 'completed' | 'failed';
+  stage: string;
+  progress: number;
+  framesProcessed: number;
+  totalFramesToProcess: number;
+  message: string;
+  error?: string;
+  updatedAt?: string;
+}
+
+export interface VideoRagCitation {
+  chunkId: string;
+  analysisId: string;
+  videoName: string;
+  sectionTitle: string;
+  timestampRange: string | null;
+  similarityScore: number;
+  snippet: string;
+}
+
+export interface VideoRagResponse {
+  answer: string;
+  citations: VideoRagCitation[];
+  modelUsed: string;
+  embeddingModelUsed: string;
+  scopedAnalysisIds: string[];
 }
 
 export interface PPECheck {
@@ -64,6 +118,10 @@ export interface AnalysisReport {
     duration_ms: number;
     model_name: string;
     policy_version: string;
+    frames_analyzed?: number;
+    unique_workers?: number;
+    total_observations?: number;
+    sampling_rate?: number;
     metadata: {
       resolution?: string;
       samplingRate?: number;
@@ -79,6 +137,7 @@ export interface AnalysisReport {
   media: MediaItem;
   persons: PersonDetection[];
   alerts: SafetyAlert[];
+  videoFrames?: VideoFrameSummary[];
 }
 
 export interface SafetyAlert {
@@ -243,7 +302,10 @@ export interface InspectionReportDoc {
     detected: number;
     missing: number;
     complianceRate: number;
-    status: 'Compliant' | 'Deficient' | 'Hazard Alert';
+    status: 'Compliant' | 'Deficient' | 'Hazard Alert' | 'Unavailable' | 'Unsupported';
+    availabilityStatus?: 'Evaluated' | 'Unavailable' | 'Unsupported';
+    unsupportedCount?: number;
+    unverifiedCount?: number;
     standardCitation: string;
   }>;
   violations: Array<{
@@ -258,6 +320,7 @@ export interface InspectionReportDoc {
     citation: string;
     description: string;
     frameNumber: number;
+    timestampSec?: number;
   }>;
   hazardAssessment: {
     riskLevel: 'Low' | 'Medium' | 'High' | 'Critical';
@@ -292,6 +355,33 @@ export interface InspectionReportDoc {
     annotatedMediaUrl: string;
     mediaType: string;
     detectionsSummary: string;
+  };
+  videoMetrics?: {
+    durationSec: number;
+    fps: number;
+    totalFrames: number;
+    framesAnalyzed: number;
+    samplingRate: number;
+    uniqueWorkers: number;
+    totalObservations: number;
+    annotatedVideoUrl: string | null;
+    safetyObservations: string;
+    timestampedViolations: Array<{
+      frameNumber: number;
+      timestampSec: number;
+      trackId: string;
+      ppeItem: string;
+      label: string;
+      confidence: number;
+    }>;
+    frameSummaries: Array<{
+      frameNumber: number;
+      timestampSec: number;
+      workersCount: number;
+      compliantCount: number;
+      violationsCount: number;
+      summaryText: string;
+    }>;
   };
 }
 

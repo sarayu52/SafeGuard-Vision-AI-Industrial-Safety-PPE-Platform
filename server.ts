@@ -6,6 +6,15 @@ import { createServer as createViteServer } from 'vite';
 import { initDatabase, db } from './server/database.ts';
 import { executeMediaAnalysis } from './server/detectionService.ts';
 import {
+  executeVideoAnalysis,
+  getVideoProcessingStatus,
+  VideoInferenceError,
+} from './server/videoDetectionService.ts';
+import {
+  askVideoRagQuestion,
+  VideoRagError,
+} from './server/videoRagService.ts';
+import {
   verifyPassword,
   hashPassword,
   createAuthToken,
@@ -28,6 +37,11 @@ import {
   generateInspectionReport,
   generateDocxReportBuffer,
   generateCsvReportString,
+  generatePdfReportBuffer,
+  generateExcelReportBuffer,
+  generateSummaryPdfBuffer,
+  generateSummaryExcelBuffer,
+  type SiteAuditSummaryPayload,
 } from './server/reportGeneratorService.ts';
 import {
   getWorkflowTopology,
@@ -113,7 +127,7 @@ const storage = multer.diskStorage({
 
 const upload = multer({
   storage,
-  limits: { fileSize: 150 * 1024 * 1024 }, // 150MB limit
+  limits: { fileSize: 200 * 1024 * 1024 }, // 200MB limit
   fileFilter: (_req, file, cb) => {
     const allowed = /\.(jpe?g|png|webp|bmp|svg|mp4|avi|mov|mkv|webm)$/i;
     if (allowed.test(path.extname(file.originalname))) {
@@ -437,6 +451,29 @@ app.get('/api/dashboard/trends', (req, res) => {
 });
 
 // ==================== MEDIA UPLOAD & MANAGEMENT ====================
+function deletePhysicalMediaFiles(media: any) {
+  try {
+    if (media.file_path) {
+      const fullUploadPath = path.resolve(process.cwd(), String(media.file_path).replace(/^\//, ''));
+      if (fs.existsSync(fullUploadPath)) fs.unlinkSync(fullUploadPath);
+    }
+    if (media.processed_path && !String(media.processed_path).startsWith('/processed/frames_')) {
+      const fullProcessedPath = path.resolve(process.cwd(), String(media.processed_path).replace(/^\//, ''));
+      if (fs.existsSync(fullProcessedPath)) fs.unlinkSync(fullProcessedPath);
+    }
+    if (media.annotated_video_path) {
+      const fullAnnVideoPath = path.resolve(process.cwd(), String(media.annotated_video_path).replace(/^\//, ''));
+      if (fs.existsSync(fullAnnVideoPath)) fs.unlinkSync(fullAnnVideoPath);
+    }
+    const framesDir = path.resolve(process.cwd(), 'processed', `frames_${media.id}`);
+    if (fs.existsSync(framesDir)) {
+      fs.rmSync(framesDir, { recursive: true, force: true });
+    }
+  } catch (e) {
+    console.warn('Media file cleanup warning:', e);
+  }
+}
+
 app.post('/api/media/upload', requireAuth, upload.single('mediaFile'), async (req, res) => {
   try {
     const file = req.file;
@@ -453,6 +490,8 @@ app.post('/api/media/upload', requireAuth, upload.single('mediaFile'), async (re
       autoAnalyze = 'true',
       requiredPPE = 'helmet,vest,gloves,safety_shoes,goggles',
       confidenceThreshold = '0.50',
+      samplingRate = '1.0',
+      async: asyncMode = 'false',
     } = req.body;
 
     const mediaId = `med-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
@@ -482,9 +521,45 @@ app.post('/api/media/upload', requireAuth, upload.single('mediaFile'), async (re
       new Date().toISOString()
     );
 
+    const ppeList = typeof requiredPPE === 'string'
+      ? requiredPPE.split(',').map((s) => s.trim()).filter(Boolean)
+      : requiredPPE;
+
+    if (autoAnalyze === 'true' && isVideo) {
+      const videoParams = {
+        mediaId,
+        filePath: file.path,
+        filename: file.filename,
+        siteName,
+        industry,
+        requiredPPE: ppeList,
+        confidenceThreshold: parseFloat(confidenceThreshold),
+        samplingRate: parseFloat(samplingRate) || 1.0,
+      };
+
+      if (asyncMode === 'true') {
+        executeVideoAnalysis(videoParams).catch((err) => {
+          console.error(`[Async Video Analysis Failed] mediaId=${mediaId}:`, err?.message || err);
+        });
+        return res.status(202).json({
+          message: 'Video uploaded. Frame extraction and AI PPE detection started.',
+          mediaId,
+          analysisId: null,
+          status: 'processing',
+        });
+      }
+
+      const analysisResult = await executeVideoAnalysis(videoParams);
+      return res.status(201).json({
+        message: 'Video uploaded and analyzed successfully',
+        mediaId,
+        analysisId: analysisResult.analysisId,
+        analysisResult,
+      });
+    }
+
     let analysisResult: any = null;
     if (autoAnalyze === 'true') {
-      const ppeList = typeof requiredPPE === 'string' ? requiredPPE.split(',').map((s) => s.trim()) : requiredPPE;
       analysisResult = await executeMediaAnalysis({
         mediaId,
         filePath: file.path,
@@ -494,6 +569,7 @@ app.post('/api/media/upload', requireAuth, upload.single('mediaFile'), async (re
         industry,
         requiredPPE: ppeList,
         confidenceThreshold: parseFloat(confidenceThreshold),
+        samplingRate: parseFloat(samplingRate) || 1.0,
       });
 
       if (analysisResult && analysisResult.analysisId) {
@@ -512,7 +588,8 @@ app.post('/api/media/upload', requireAuth, upload.single('mediaFile'), async (re
       analysisResult,
     });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    const status = err instanceof VideoInferenceError ? err.statusCode : 500;
+    res.status(status).json({ error: err.message });
   }
 });
 
@@ -527,9 +604,18 @@ app.get('/api/media', (req, res) => {
              a.risk_score,
              a.risk_level,
              a.confirmed_violations,
-             a.total_persons
+             a.total_persons,
+             a.frames_analyzed,
+             a.unique_workers,
+             a.total_observations,
+             a.sampling_rate
       FROM media m
-      LEFT JOIN analyses a ON m.id = a.media_id
+      LEFT JOIN analyses a ON a.id = (
+        SELECT a2.id FROM analyses a2
+        WHERE a2.media_id = m.id
+        ORDER BY a2.created_at DESC, a2.rowid DESC
+        LIMIT 1
+      )
       WHERE 1=1
     `;
     const params: any[] = [];
@@ -592,20 +678,321 @@ app.delete('/api/media/:id', requireAuth, requireRole(['admin', 'safety_manager'
     const media = db.prepare(`SELECT * FROM media WHERE id = ?`).get(req.params.id) as any;
     if (!media) return res.status(404).json({ error: 'Media not found' });
 
-    // Remove physical files safely
-    try {
-      const fullUploadPath = path.resolve(process.cwd(), media.file_path.replace(/^\//, ''));
-      if (fs.existsSync(fullUploadPath)) fs.unlinkSync(fullUploadPath);
-      if (media.processed_path) {
-        const fullProcessedPath = path.resolve(process.cwd(), media.processed_path.replace(/^\//, ''));
-        if (fs.existsSync(fullProcessedPath)) fs.unlinkSync(fullProcessedPath);
-      }
-    } catch (e) {}
-
-    // Cascade deletion through SQLite foreign keys
+    deletePhysicalMediaFiles(media);
     db.prepare(`DELETE FROM media WHERE id = ?`).run(req.params.id);
 
     res.json({ message: 'Media record and associated reports removed successfully' });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ==================== DEDICATED VIDEO DETECTION, STORAGE & RAG ENDPOINTS ====================
+app.post('/api/videos/upload', requireAuth, upload.single('mediaFile'), async (req, res) => {
+  try {
+    const file = req.file;
+    if (!file) {
+      return res.status(400).json({ error: 'No video file provided' });
+    }
+    const isVideo = file.mimetype.startsWith('video/') || /\.(mp4|avi|mov|mkv|webm)$/i.test(file.originalname);
+    if (!isVideo) {
+      try { fs.unlinkSync(file.path); } catch {}
+      return res.status(400).json({ error: 'Uploaded file is not a supported video format (MP4, AVI, MOV, MKV, WEBM).' });
+    }
+
+    const {
+      siteName = 'Industrial Facility 1',
+      industry = 'General Manufacturing',
+      locationCode = 'SEC-01',
+      department = 'Operations',
+      notes = '',
+      requiredPPE = 'helmet,vest,gloves,safety_shoes,goggles',
+      confidenceThreshold = '0.50',
+      samplingRate = '1.0',
+      async: asyncMode = 'false',
+    } = req.body;
+
+    const mediaId = `med-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+    const filePath = `/uploads/${file.filename}`;
+
+    db.prepare(`
+      INSERT INTO media (
+        id, filename, original_name, file_path, processed_path,
+        mime_type, media_type, file_size, site_name, industry,
+        location_code, department, notes, status, created_at
+      ) VALUES (?, ?, ?, ?, NULL, ?, 'video', ?, ?, ?, ?, ?, ?, 'processing', ?)
+    `).run(
+      mediaId,
+      file.filename,
+      file.originalname,
+      filePath,
+      file.mimetype,
+      file.size,
+      siteName,
+      industry,
+      locationCode,
+      department,
+      notes,
+      new Date().toISOString()
+    );
+
+    const ppeList = typeof requiredPPE === 'string'
+      ? requiredPPE.split(',').map((s) => s.trim()).filter(Boolean)
+      : requiredPPE;
+
+    const videoParams = {
+      mediaId,
+      filePath: file.path,
+      filename: file.filename,
+      siteName,
+      industry,
+      requiredPPE: ppeList,
+      confidenceThreshold: parseFloat(confidenceThreshold),
+      samplingRate: parseFloat(samplingRate) || 1.0,
+    };
+
+    if (asyncMode === 'true') {
+      executeVideoAnalysis(videoParams).catch((err) => {
+        console.error(`[Async Video Upload Failed] mediaId=${mediaId}:`, err?.message || err);
+      });
+      return res.status(202).json({
+        message: 'Video uploaded. Frame-by-frame analysis in progress.',
+        mediaId,
+        status: 'processing',
+      });
+    }
+
+    const result = await executeVideoAnalysis(videoParams);
+    res.status(201).json({
+      message: 'Video analyzed successfully',
+      mediaId,
+      analysisId: result.analysisId,
+      analysisResult: result,
+    });
+  } catch (err: any) {
+    const status = err instanceof VideoInferenceError ? err.statusCode : 500;
+    res.status(status).json({ error: err.message });
+  }
+});
+
+app.get('/api/videos', (req, res) => {
+  try {
+    const { site, industry, status } = req.query;
+    let query = `
+      SELECT m.*,
+             a.id as analysis_id,
+             a.status as analysis_status,
+             a.safety_score,
+             a.risk_score,
+             a.risk_level,
+             a.confirmed_violations,
+             a.total_persons,
+             a.frames_analyzed,
+             a.unique_workers,
+             a.total_observations,
+             a.sampling_rate,
+             a.model_name,
+             a.completed_at
+      FROM media m
+      LEFT JOIN analyses a ON a.id = (
+        SELECT a2.id FROM analyses a2 WHERE a2.media_id = m.id ORDER BY a2.created_at DESC, a2.rowid DESC LIMIT 1
+      )
+      WHERE m.media_type = 'video'
+    `;
+    const params: any[] = [];
+    if (site && site !== 'All') {
+      query += ` AND m.site_name = ?`;
+      params.push(site);
+    }
+    if (industry && industry !== 'All') {
+      query += ` AND m.industry = ?`;
+      params.push(industry);
+    }
+    if (status && status !== 'all') {
+      query += ` AND m.status = ?`;
+      params.push(status);
+    }
+    query += ` ORDER BY m.created_at DESC`;
+
+    const videos = db.prepare(query).all(...params);
+    res.json(videos);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/videos/:id/status', (req, res) => {
+  try {
+    const live = getVideoProcessingStatus(req.params.id);
+    const media = db.prepare(`SELECT id, status, annotated_video_path, processed_path, duration_sec FROM media WHERE id = ?`).get(req.params.id) as any;
+    const analysis = db.prepare(`
+      SELECT id, status, progress, frames_analyzed, unique_workers, confirmed_violations, safety_score
+      FROM analyses WHERE media_id = ? OR id = ? ORDER BY created_at DESC LIMIT 1
+    `).get(req.params.id, req.params.id) as any;
+
+    if (!live && !media && !analysis) {
+      return res.status(404).json({ error: 'Video job not found' });
+    }
+
+    if (live) {
+      return res.json({
+        ...live,
+        analysisId: live.analysisId || analysis?.id || null,
+      });
+    }
+
+    res.json({
+      mediaId: media?.id || req.params.id,
+      analysisId: analysis?.id || null,
+      status: analysis?.status || media?.status || 'pending',
+      stage: analysis?.status || media?.status || 'pending',
+      progress: analysis?.progress ?? (media?.status === 'completed' ? 100 : 0),
+      framesProcessed: analysis?.frames_analyzed ?? 0,
+      totalFramesToProcess: analysis?.frames_analyzed ?? 0,
+      message: media?.status === 'completed' ? 'Video analysis completed.' : 'Waiting for video status...',
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/videos/:id', (req, res) => {
+  try {
+    let analysis = db.prepare(`SELECT * FROM analyses WHERE id = ?`).get(req.params.id) as any;
+    if (!analysis) {
+      analysis = db.prepare(`SELECT * FROM analyses WHERE media_id = ? ORDER BY created_at DESC LIMIT 1`).get(req.params.id) as any;
+    }
+    const media = analysis
+      ? (db.prepare(`SELECT * FROM media WHERE id = ?`).get(analysis.media_id) as any)
+      : (db.prepare(`SELECT * FROM media WHERE id = ? AND media_type = 'video'`).get(req.params.id) as any);
+
+    if (!media) {
+      return res.status(404).json({ error: 'Video record not found' });
+    }
+
+    const frames = analysis
+      ? (db.prepare(`SELECT * FROM video_frames WHERE analysis_id = ? ORDER BY frame_number ASC`).all(analysis.id) as any[])
+      : [];
+    const persons = analysis
+      ? (db.prepare(`SELECT * FROM person_detections WHERE analysis_id = ? ORDER BY frame_number ASC`).all(analysis.id) as any[])
+      : [];
+    const alerts = analysis
+      ? (db.prepare(`SELECT * FROM alerts WHERE analysis_id = ? ORDER BY created_at DESC`).all(analysis.id) as any[])
+      : [];
+
+    res.json({
+      media,
+      analysis: analysis
+        ? { ...analysis, metadata: JSON.parse(analysis.metadata_json || '{}') }
+        : null,
+      frames: frames.map((f) => ({
+        ...f,
+        detections: JSON.parse(f.detections_json || '[]'),
+      })),
+      persons: persons.map((p) => ({
+        id: p.id,
+        trackId: p.track_id,
+        frameNumber: p.frame_number,
+        timestampSec: p.timestamp_sec,
+        bbox: JSON.parse(p.bbox_json || '{}'),
+        complianceStatus: p.compliance_status,
+        ppeChecks: JSON.parse(p.ppe_checks_json || '{}'),
+      })),
+      alerts,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/videos/:id/detections', (req, res) => {
+  try {
+    let analysis = db.prepare(`SELECT * FROM analyses WHERE id = ?`).get(req.params.id) as any;
+    if (!analysis) {
+      analysis = db.prepare(`SELECT * FROM analyses WHERE media_id = ? ORDER BY created_at DESC LIMIT 1`).get(req.params.id) as any;
+    }
+    if (!analysis) return res.status(404).json({ error: 'Video analysis not found' });
+
+    const { timestamp, frame, trackId, tolerance = '1.0' } = req.query;
+    let query = `SELECT * FROM person_detections WHERE analysis_id = ?`;
+    const params: any[] = [analysis.id];
+
+    if (frame !== undefined && frame !== '') {
+      query += ` AND frame_number = ?`;
+      params.push(Number(frame));
+    } else if (timestamp !== undefined && timestamp !== '') {
+      const ts = Number(timestamp);
+      const tol = Math.max(0.1, Number(tolerance) || 1.0);
+      query += ` AND timestamp_sec BETWEEN ? AND ?`;
+      params.push(ts - tol, ts + tol);
+    }
+
+    if (trackId && typeof trackId === 'string') {
+      query += ` AND track_id = ?`;
+      params.push(trackId);
+    }
+
+    query += ` ORDER BY frame_number ASC, track_id ASC`;
+    const rows = db.prepare(query).all(...params) as any[];
+    res.json({
+      analysisId: analysis.id,
+      count: rows.length,
+      detections: rows.map((p) => ({
+        id: p.id,
+        trackId: p.track_id,
+        frameNumber: p.frame_number,
+        timestampSec: p.timestamp_sec,
+        bbox: JSON.parse(p.bbox_json || '{}'),
+        complianceStatus: p.compliance_status,
+        ppeChecks: JSON.parse(p.ppe_checks_json || '{}'),
+      })),
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/videos/:id/chat', async (req, res) => {
+  try {
+    const { question, compareAnalysisId } = req.body || {};
+    if (!question || typeof question !== 'string' || !question.trim()) {
+      return res.status(400).json({ error: 'question is required' });
+    }
+
+    let analysis = db.prepare(`SELECT * FROM analyses WHERE id = ?`).get(req.params.id) as any;
+    if (!analysis) {
+      analysis = db.prepare(`SELECT * FROM analyses WHERE media_id = ? ORDER BY created_at DESC LIMIT 1`).get(req.params.id) as any;
+    }
+    if (!analysis) {
+      return res.status(404).json({ error: 'Video analysis not found for RAG chatbot.' });
+    }
+
+    const result = await askVideoRagQuestion({
+      analysisId: analysis.id,
+      question: question.trim(),
+      compareAnalysisId: compareAnalysisId || null,
+    });
+    res.json(result);
+  } catch (err: any) {
+    const status = err instanceof VideoRagError ? err.statusCode : 500;
+    res.status(status).json({ error: err.message || 'Video RAG query failed' });
+  }
+});
+
+app.delete('/api/videos/:id', requireAuth, requireRole(['admin', 'safety_manager']), (req, res) => {
+  try {
+    let media = db.prepare(`SELECT * FROM media WHERE id = ? AND media_type = 'video'`).get(req.params.id) as any;
+    if (!media) {
+      const ana = db.prepare(`SELECT media_id FROM analyses WHERE id = ?`).get(req.params.id) as any;
+      if (ana) {
+        media = db.prepare(`SELECT * FROM media WHERE id = ? AND media_type = 'video'`).get(ana.media_id) as any;
+      }
+    }
+    if (!media) return res.status(404).json({ error: 'Video record not found' });
+
+    deletePhysicalMediaFiles(media);
+    db.prepare(`DELETE FROM media WHERE id = ?`).run(media.id);
+    res.json({ message: 'Video, frames, annotated stream, and analysis records deleted successfully' });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
@@ -618,30 +1005,49 @@ app.post('/api/analyses/:id/start', requireAuth, async (req, res) => {
     if (!media) return res.status(404).json({ error: 'Media record not found' });
 
     const { confidenceThreshold, requiredPPE, samplingRate } = req.body;
+    const diskPath = path.resolve(process.cwd(), media.file_path.replace(/^\//, ''));
+    const conf = confidenceThreshold ? parseFloat(confidenceThreshold) : 0.5;
+    const ppe = requiredPPE || ['helmet', 'vest', 'gloves', 'safety_shoes', 'goggles'];
+    const samp = samplingRate ? parseFloat(samplingRate) : 1.0;
 
-    const result = await executeMediaAnalysis({
-      mediaId: media.id,
-      filePath: path.resolve(process.cwd(), media.file_path.replace(/^\//, '')),
-      filename: media.filename,
-      mediaType: media.media_type,
-      siteName: media.site_name,
-      industry: media.industry,
-      confidenceThreshold: confidenceThreshold ? parseFloat(confidenceThreshold) : 0.5,
-      requiredPPE: requiredPPE || ['helmet', 'vest', 'gloves', 'safety_shoes', 'goggles'],
-      samplingRate: samplingRate ? parseFloat(samplingRate) : 1.0,
-    });
+    let result: any;
+    if (media.media_type === 'video') {
+      result = await executeVideoAnalysis({
+        mediaId: media.id,
+        filePath: diskPath,
+        filename: media.filename,
+        siteName: media.site_name,
+        industry: media.industry,
+        confidenceThreshold: conf,
+        requiredPPE: ppe,
+        samplingRate: samp,
+      });
+    } else {
+      result = await executeMediaAnalysis({
+        mediaId: media.id,
+        filePath: diskPath,
+        filename: media.filename,
+        mediaType: media.media_type,
+        siteName: media.site_name,
+        industry: media.industry,
+        confidenceThreshold: conf,
+        requiredPPE: ppe,
+        samplingRate: samp,
+      });
 
-    if (result && result.analysisId) {
-      try {
-        generateInspectionReport(result.analysisId, 'Marcus Vance, Lead Safety Auditor');
-      } catch (repErr) {
-        console.warn('Auto report generation error:', repErr);
+      if (result && result.analysisId) {
+        try {
+          generateInspectionReport(result.analysisId, 'Marcus Vance, Lead Safety Auditor');
+        } catch (repErr) {
+          console.warn('Auto report generation error:', repErr);
+        }
       }
     }
 
     res.json({ message: 'Analysis completed successfully', result });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    const status = err instanceof VideoInferenceError ? err.statusCode : 500;
+    res.status(status).json({ error: err.message });
   }
 });
 
@@ -661,7 +1067,7 @@ app.get('/api/analyses/:id/report', (req, res) => {
 
     const media = db.prepare(`SELECT * FROM media WHERE id = ?`).get(analysis.media_id) as any;
     const personDetections = db.prepare(`
-      SELECT * FROM person_detections WHERE analysis_id = ?
+      SELECT * FROM person_detections WHERE analysis_id = ? ORDER BY frame_number ASC
     `).all(analysis.id) as any[];
 
     const formattedPersons = personDetections.map((p) => ({
@@ -678,6 +1084,25 @@ app.get('/api/analyses/:id/report', (req, res) => {
       SELECT * FROM alerts WHERE analysis_id = ? ORDER BY created_at DESC
     `).all(analysis.id);
 
+    const videoFrames =
+      media?.media_type === 'video'
+        ? (
+            db
+              .prepare(`SELECT * FROM video_frames WHERE analysis_id = ? ORDER BY frame_number ASC`)
+              .all(analysis.id) as any[]
+          ).map((f) => ({
+            id: f.id,
+            frameNumber: f.frame_number,
+            timestampSec: f.timestamp_sec,
+            frameImagePath: f.frame_image_path,
+            workersCount: f.workers_count,
+            compliantCount: f.compliant_count,
+            violationsCount: f.violations_count,
+            summaryText: f.summary_text,
+            detections: JSON.parse(f.detections_json || '[]'),
+          }))
+        : [];
+
     res.json({
       analysis: {
         ...analysis,
@@ -686,6 +1111,7 @@ app.get('/api/analyses/:id/report', (req, res) => {
       media,
       persons: formattedPersons,
       alerts,
+      videoFrames,
     });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -1074,33 +1500,192 @@ app.post('/api/reports/generate', requireAuth, (req, res) => {
   }
 });
 
+function resolveReportForExport(idParam: string): any | null {
+  let reportDoc: any = null;
+  const reportRow = db.prepare(`
+    SELECT * FROM inspection_reports WHERE id = ? OR report_number = ? OR analysis_id = ?
+  `).get(idParam, idParam, idParam) as any;
+
+  if (reportRow) {
+    try {
+      reportDoc = JSON.parse(reportRow.report_json);
+    } catch (e) {}
+  }
+
+  if (!reportDoc) {
+    const analysis = db.prepare(`SELECT id FROM analyses WHERE id = ? OR media_id = ?`).get(idParam, idParam) as any;
+    if (analysis) {
+      reportDoc = generateInspectionReport(analysis.id, 'Marcus Vance, Lead Safety Auditor');
+    }
+  }
+
+  return reportDoc;
+}
+
+function buildSiteAuditSummaryPayload(siteParam?: string, industryParam?: string): SiteAuditSummaryPayload {
+  const filterSite = siteParam && siteParam !== 'All' ? siteParam : 'All';
+  const filterIndustry = industryParam && industryParam !== 'All' ? industryParam : 'All';
+
+  let mediaFilter = '';
+  const params: any[] = [];
+  if (filterSite !== 'All') {
+    mediaFilter += ' AND m.site_name = ?';
+    params.push(filterSite);
+  }
+  if (filterIndustry !== 'All') {
+    mediaFilter += ' AND m.industry = ?';
+    params.push(filterIndustry);
+  }
+
+  const totalImages = (db.prepare(`
+    SELECT count(*) as count FROM media m WHERE m.media_type = 'image' ${mediaFilter}
+  `).get(...params) as any).count;
+
+  const totalVideos = (db.prepare(`
+    SELECT count(*) as count FROM media m WHERE m.media_type = 'video' ${mediaFilter}
+  `).get(...params) as any).count;
+
+  const analysisStats = db.prepare(`
+    SELECT
+      COUNT(a.id) as totalAnalyses,
+      COALESCE(AVG(a.safety_score), 100) as avgSafetyScore,
+      COALESCE(AVG(a.risk_score), 0) as avgRiskScore,
+      COALESCE(SUM(a.total_persons), 0) as totalPersons,
+      COALESCE(SUM(a.confirmed_violations), 0) as confirmedViolations
+    FROM analyses a
+    JOIN media m ON a.media_id = m.id
+    WHERE 1=1 ${mediaFilter}
+  `).get(...params) as any;
+
+  const highRiskIncidents = (db.prepare(`
+    SELECT count(*) as count FROM alerts al
+    JOIN media m ON al.media_id = m.id
+    WHERE al.severity IN ('High', 'Critical') ${mediaFilter}
+  `).get(...params) as any).count;
+
+  const personDetections = db.prepare(`
+    SELECT pd.ppe_checks_json
+    FROM person_detections pd
+    JOIN analyses a ON pd.analysis_id = a.id
+    JOIN media m ON a.media_id = m.id
+    WHERE 1=1 ${mediaFilter}
+  `).all(...params) as any[];
+
+  let totalPPEDetections = 0;
+  const gearCounts: Record<string, { compliant: number; violations: number }> = {
+    helmet: { compliant: 0, violations: 0 },
+    vest: { compliant: 0, violations: 0 },
+    gloves: { compliant: 0, violations: 0 },
+    safety_shoes: { compliant: 0, violations: 0 },
+    goggles: { compliant: 0, violations: 0 },
+  };
+
+  for (const det of personDetections) {
+    try {
+      const checks = JSON.parse(det.ppe_checks_json || '{}');
+      totalPPEDetections += Object.keys(checks).length;
+      for (const [key, check] of Object.entries(checks) as any) {
+        if (gearCounts[key]) {
+          if (check.status === 'compliant') gearCounts[key].compliant++;
+          else if (check.status === 'violation') gearCounts[key].violations++;
+        }
+      }
+    } catch (e) {}
+  }
+
+  const gearCompliance = [
+    { category: 'Safety Helmet', ...gearCounts.helmet },
+    { category: 'Reflective Vest', ...gearCounts.vest },
+    { category: 'Cut/Chem Gloves', ...gearCounts.gloves },
+    { category: 'Steel-Toe Boots', ...gearCounts.safety_shoes },
+    { category: 'Eye Protection', ...gearCounts.goggles },
+  ];
+
+  const siteComparisons = db.prepare(`
+    SELECT m.site_name as site,
+           ROUND(AVG(a.safety_score), 1) as avgSafety,
+           SUM(a.confirmed_violations) as violations,
+           COUNT(a.id) as analysesCount
+    FROM analyses a
+    JOIN media m ON a.media_id = m.id
+    WHERE 1=1 ${mediaFilter}
+    GROUP BY m.site_name
+  `).all(...params) as any[];
+
+  const recentAlerts = db.prepare(`
+    SELECT al.id, m.site_name, al.ppe_item, al.severity, al.status, al.message, al.created_at
+    FROM alerts al
+    JOIN media m ON al.media_id = m.id
+    WHERE 1=1 ${mediaFilter}
+    ORDER BY al.created_at DESC
+    LIMIT 25
+  `).all(...params) as any[];
+
+  return {
+    generatedAt: new Date().toISOString(),
+    filterSite,
+    filterIndustry,
+    kpis: {
+      totalImagesAnalyzed: totalImages,
+      totalVideosAnalyzed: totalVideos,
+      totalWorkersDetected: analysisStats.totalPersons,
+      totalPPEDetections,
+      confirmedViolations: analysisStats.confirmedViolations,
+      overallSafetyScore: Math.round(analysisStats.avgSafetyScore * 10) / 10,
+      overallRiskScore: Math.round(analysisStats.avgRiskScore * 10) / 10,
+      highRiskIncidents,
+    },
+    gearCompliance,
+    siteComparisons,
+    recentAlerts,
+  };
+}
+
+// Export Consolidated Safety Analytics Summary as PDF
+app.get('/api/reports/summary/export/pdf', async (req, res) => {
+  try {
+    const site = typeof req.query.site === 'string' ? req.query.site : 'All';
+    const industry = typeof req.query.industry === 'string' ? req.query.industry : 'All';
+    const payload = buildSiteAuditSummaryPayload(site, industry);
+    const pdfBuffer = await generateSummaryPdfBuffer(payload);
+    const safeDate = new Date().toISOString().split('T')[0];
+
+    res.setHeader('Content-Disposition', `attachment; filename="SafeGuard_Consolidated_Audit_${safeDate}.pdf"`);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.send(pdfBuffer);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Export Consolidated Safety Analytics Summary as Excel (.xlsx)
+app.get(['/api/reports/summary/export/excel', '/api/reports/summary/export/xlsx'], async (req, res) => {
+  try {
+    const site = typeof req.query.site === 'string' ? req.query.site : 'All';
+    const industry = typeof req.query.industry === 'string' ? req.query.industry : 'All';
+    const payload = buildSiteAuditSummaryPayload(site, industry);
+    const xlsxBuffer = await generateSummaryExcelBuffer(payload);
+    const safeDate = new Date().toISOString().split('T')[0];
+
+    res.setHeader('Content-Disposition', `attachment; filename="SafeGuard_Consolidated_Audit_${safeDate}.xlsx"`);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.send(xlsxBuffer);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Export Report as DOCX (Microsoft Word Document)
 app.get('/api/reports/:id/export/docx', async (req, res) => {
   try {
-    let reportDoc: any = null;
-    const reportRow = db.prepare(`
-      SELECT * FROM inspection_reports WHERE id = ? OR report_number = ? OR analysis_id = ?
-    `).get(req.params.id, req.params.id, req.params.id) as any;
-
-    if (reportRow) {
-      try {
-        reportDoc = JSON.parse(reportRow.report_json);
-      } catch (e) {}
-    }
-
-    if (!reportDoc) {
-      const analysis = db.prepare(`SELECT id FROM analyses WHERE id = ? OR media_id = ?`).get(req.params.id, req.params.id) as any;
-      if (analysis) {
-        reportDoc = generateInspectionReport(analysis.id, 'Marcus Vance, Lead Safety Auditor');
-      }
-    }
-
+    const reportDoc = resolveReportForExport(req.params.id);
     if (!reportDoc) {
       return res.status(404).json({ error: 'Inspection report not found for export' });
     }
 
     const docxBuffer = await generateDocxReportBuffer(reportDoc);
-    const fileName = `Safety_Inspection_Report_${reportDoc.reportNumber || 'Doc'}.docx`;
+    const safeNum = String(reportDoc.reportNumber || 'Doc').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const fileName = `Safety_Inspection_Report_${safeNum}.docx`;
 
     res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
@@ -1110,33 +1695,57 @@ app.get('/api/reports/:id/export/docx', async (req, res) => {
   }
 });
 
+// Export Report as PDF
+app.get('/api/reports/:id/export/pdf', async (req, res) => {
+  try {
+    const reportDoc = resolveReportForExport(req.params.id);
+    if (!reportDoc) {
+      return res.status(404).json({ error: 'Inspection report not found for export' });
+    }
+
+    const pdfBuffer = await generatePdfReportBuffer(reportDoc);
+    const safeNum = String(reportDoc.reportNumber || 'Doc').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const fileName = `Safety_Inspection_Report_${safeNum}.pdf`;
+
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.send(pdfBuffer);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Export Report as Excel (.xlsx)
+app.get(['/api/reports/:id/export/excel', '/api/reports/:id/export/xlsx'], async (req, res) => {
+  try {
+    const reportDoc = resolveReportForExport(req.params.id);
+    if (!reportDoc) {
+      return res.status(404).json({ error: 'Inspection report not found for export' });
+    }
+
+    const xlsxBuffer = await generateExcelReportBuffer(reportDoc);
+    const safeNum = String(reportDoc.reportNumber || 'Doc').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const fileName = `Safety_Inspection_Report_${safeNum}.xlsx`;
+
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.send(xlsxBuffer);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Export Report as CSV
 app.get('/api/reports/:id/export/csv', (req, res) => {
   try {
-    let reportDoc: any = null;
-    const reportRow = db.prepare(`
-      SELECT * FROM inspection_reports WHERE id = ? OR report_number = ? OR analysis_id = ?
-    `).get(req.params.id, req.params.id, req.params.id) as any;
-
-    if (reportRow) {
-      try {
-        reportDoc = JSON.parse(reportRow.report_json);
-      } catch (e) {}
-    }
-
-    if (!reportDoc) {
-      const analysis = db.prepare(`SELECT id FROM analyses WHERE id = ? OR media_id = ?`).get(req.params.id, req.params.id) as any;
-      if (analysis) {
-        reportDoc = generateInspectionReport(analysis.id, 'Marcus Vance, Lead Safety Auditor');
-      }
-    }
-
+    const reportDoc = resolveReportForExport(req.params.id);
     if (!reportDoc) {
       return res.status(404).json({ error: 'Inspection report not found for export' });
     }
 
     const csvContent = generateCsvReportString(reportDoc);
-    const fileName = `Safety_Inspection_Report_${reportDoc.reportNumber || 'Doc'}.csv`;
+    const safeNum = String(reportDoc.reportNumber || 'Doc').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const fileName = `Safety_Inspection_Report_${safeNum}.csv`;
 
     res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
     res.setHeader('Content-Type', 'text/csv');
@@ -1383,6 +1992,23 @@ app.post('/api/agentic-workflow/run', async (req, res) => {
     console.error('LangGraph workflow execution error:', err);
     res.status(500).json({ error: err.message || 'Agentic workflow execution failed' });
   }
+});
+
+// Return structured 404 JSON for unmatched /api/* routes instead of SPA HTML fallback
+app.all('/api/*', (_req, res) => {
+  res.status(404).json({ error: 'API endpoint not found' });
+});
+
+// Return structured JSON for Multer upload validation errors & unhandled API errors
+app.use('/api', (err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  if (err instanceof multer.MulterError) {
+    return res.status(400).json({ error: err.message });
+  }
+  if (err && typeof err.message === 'string' && err.message.startsWith('Invalid file type')) {
+    return res.status(400).json({ error: err.message });
+  }
+  const status = err?.statusCode || err?.status || 500;
+  res.status(status).json({ error: err?.message || 'Internal server error' });
 });
 
 // ==================== VITE SPA INTEGRATION ====================
